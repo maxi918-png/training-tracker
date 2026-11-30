@@ -11,7 +11,7 @@ interface Props {
 
 export function AuthLayout({ title, subtitle, children, footer }: Props) {
   return (
-    <div className="relative mx-auto flex min-h-dvh max-w-md flex-col overflow-hidden px-6 pb-[calc(env(safe-area-inset-bottom)+24px)] pt-[calc(env(safe-area-inset-top)+48px)]">
+    <div className="relative mx-auto flex min-h-dvh max-w-md flex-col overflow-clip px-6 pb-[calc(env(safe-area-inset-bottom)+24px)] pt-[calc(env(safe-area-inset-top)+48px)]">
       <div
         aria-hidden
         className="pointer-events-none absolute -top-56 left-1/2 size-[520px] -translate-x-1/2 rounded-full bg-accent/25 blur-[110px] dark:bg-accent/15"

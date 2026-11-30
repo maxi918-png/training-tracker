@@ -1,4 +1,4 @@
-import { lazy, type ReactNode } from 'react'
+import { lazy, useState, type ReactNode } from 'react'
 import { createHashRouter, Navigate, RouterProvider } from 'react-router'
 import { motion } from 'motion/react'
 import { AppShell } from './components/layout/AppShell'
@@ -31,7 +31,9 @@ function GuestOnly({ children }: { children: ReactNode }) {
   return <>{children}</>
 }
 
-const router = createHashRouter([
+// Der Router wird erst erzeugt, nachdem initAuth() ggf. Tokens aus einem E-Mail-Link
+// aus der URL entfernt hat – sonst würde er die alte Adresse übernehmen.
+const routes = [
   {
     path: '/',
     element: (
@@ -55,7 +57,12 @@ const router = createHashRouter([
   { path: '/passwort-vergessen', element: <ForgotPasswordPage /> },
   { path: '/passwort-neu', element: <NewPasswordPage /> },
   { path: '*', element: <Navigate to="/" replace /> },
-])
+]
+
+function AppRouter() {
+  const [router] = useState(() => createHashRouter(routes))
+  return <RouterProvider router={router} />
+}
 
 function Splash() {
   return (
@@ -89,5 +96,5 @@ export default function App() {
   const status = useAuth((s) => s.status)
   if (!supabaseConfigured) return <ConfigMissing />
   if (status === 'loading') return <Splash />
-  return <RouterProvider router={router} />
+  return <AppRouter />
 }

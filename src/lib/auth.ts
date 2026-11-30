@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AuthError, Session } from '@supabase/supabase-js'
+import { isAuthApiError, type AuthError, type Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import { endSession, startSession } from '../data/store'
 
@@ -58,18 +58,38 @@ async function consumeAuthFragment(): Promise<void> {
 
 let installed = false
 
+/** Gespeicherte Sitzung direkt lesen – funktioniert auch ohne Netz und mit abgelaufenem Token. */
+function storedSession(): Session | null {
+  try {
+    const raw = localStorage.getItem('satzbuch-auth')
+    const parsed = raw ? (JSON.parse(raw) as Session) : null
+    return parsed?.user?.id && parsed.refresh_token ? parsed : null
+  } catch {
+    return null
+  }
+}
+
 export async function initAuth() {
   if (installed) return
   installed = true
   await consumeAuthFragment()
+
+  // Sofort mit der gespeicherten Sitzung starten: Die App ist dann auch im Funkloch
+  // benutzbar, statt auf das Erneuern des Tokens zu warten.
+  const stored = storedSession()
+  if (stored) apply(stored)
+
   supabase.auth.onAuthStateChange((event, session) => {
     if (event === 'PASSWORD_RECOVERY') useAuth.setState({ recovery: true })
     if (event === 'INITIAL_SESSION') return
     // Nicht im Callback awaiten (Supabase-Empfehlung) – Arbeit asynchron anstoßen
     setTimeout(() => apply(session), 0)
   })
-  const { data } = await supabase.auth.getSession()
-  apply(data.session)
+
+  const { data, error } = await supabase.auth.getSession()
+  if (data.session) apply(data.session)
+  // Nur abmelden, wenn der Server die Sitzung wirklich ablehnt – nicht bei fehlendem Netz
+  else if (!stored || (error && isAuthApiError(error))) apply(null)
 }
 
 /* ------------------------------------------------------------------ */

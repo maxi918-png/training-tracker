@@ -1,8 +1,9 @@
 import { motion } from 'motion/react'
-import { ChevronLeft } from 'lucide-react'
+import { ChevronLeft, CloudOff } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { cn } from '../../lib/cn'
+import { useData } from '../../data/store'
 
 interface PageProps {
   title: string
@@ -27,6 +28,8 @@ export function Page({ title, eyebrow, subtitle, backTo, actions, children, blee
   const [scrolled, setScrolled] = useState(false)
   const navigate = useNavigate()
   const location = useLocation()
+  const pending = useData((s) => s.outbox.length)
+  const offline = useData((s) => s.status === 'offline')
 
   useEffect(() => {
     const el = sentinel.current
@@ -78,7 +81,18 @@ export function Page({ title, eyebrow, subtitle, backTo, actions, children, blee
           >
             {title}
           </motion.p>
-          <div className="flex min-w-[44px] items-center justify-end gap-1">{actions}</div>
+          <div className="flex min-w-[44px] items-center justify-end gap-1">
+            {offline && pending > 0 && (
+              <span
+                className="flex h-8 items-center gap-1.5 rounded-full bg-surface-2 px-2.5 text-[12px] font-semibold text-fg-2"
+                title="Änderungen werden hochgeladen, sobald du wieder online bist"
+              >
+                <CloudOff size={14} />
+                Offline
+              </span>
+            )}
+            {actions}
+          </div>
         </div>
       </header>
 

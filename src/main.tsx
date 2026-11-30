@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { MotionConfig } from 'motion/react'
 import { registerSW } from 'virtual:pwa-register'
 import App from './App'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { Toaster } from './components/ui/Toaster'
 import { installThemeSync } from './data/settings'
 import { installSyncListeners } from './data/store'
@@ -19,7 +20,9 @@ if (import.meta.env.PROD) registerSW({ immediate: true })
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <MotionConfig reducedMotion="user">
-      <App />
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>
       <Toaster />
     </MotionConfig>
   </StrictMode>,

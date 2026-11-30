@@ -6,7 +6,7 @@
  *
  * Aufruf:  node scripts/seed-dev.mjs
  * Login danach (nur lokal):  demo@satzbuch.test / Satzbuch-Demo-2026
- * Für Tests der Registrierung (nur lokal):  neu@satzbuch.test / Satzbuch-Neu-2026
+ * Für Tests der Registrierung (nur lokal):  neu@satzbuch.test / Satzbuch-Neu-2028 (nach den Passwort-Reset-Tests)
  */
 import { readFileSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
