@@ -37,16 +37,19 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        // Startbildschirme lädt iOS nur bei der Installation – nicht in den Offline-Cache
+        globIgnores: ['**/splash/**'],
         navigateFallback: 'index.html',
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
-        // Supabase-Anfragen nie aus dem Cache bedienen – die App hat eine eigene Offline-Logik.
-        navigateFallbackDenylist: [/^\/auth\//, /^\/rest\//],
+        // Supabase-Anfragen gehen an eine andere Domain und werden nie gecacht –
+        // die Offline-Logik für Daten steckt in src/data/store.ts.
       },
       devOptions: { enabled: false },
     }),
   ],
+  build: { chunkSizeWarningLimit: 1000 },
   server: { port: 5173, host: true },
   preview: { port: 4173, host: true },
 })
