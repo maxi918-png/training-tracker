@@ -1,0 +1,160 @@
+#!/usr/bin/env node
+/**
+ * Prüft die Row-Level-Security-Regeln über die echte Supabase-API.
+ *
+ * Legt zwei Testnutzer an (A und B) und versucht dann als B auf jedem
+ * denkbaren Weg, Daten von A zu lesen, zu ändern oder zu löschen.
+ *
+ * Standardmäßig nur gegen eine lokale Supabase (npx supabase start).
+ * Aufruf:  npm run test:rls
+ */
+import { readFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { createClient } from '@supabase/supabase-js'
+
+const env = Object.fromEntries(
+  readFileSync(new URL('../.env.local', import.meta.url), 'utf8')
+    .split('\n')
+    .filter((l) => l.includes('=') && !l.trim().startsWith('#'))
+    .map((l) => [l.slice(0, l.indexOf('=')).trim(), l.slice(l.indexOf('=') + 1).trim()]),
+)
+const url = env.VITE_SUPABASE_URL
+const key = env.VITE_SUPABASE_ANON_KEY
+if (!url || !key) throw new Error('VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY fehlen in .env.local')
+if (!/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?/.test(url) && !process.argv.includes('--allow-remote')) {
+  console.error('Abbruch: Das Skript legt Testnutzer an und läuft deshalb nur gegen eine lokale Supabase.')
+  process.exit(1)
+}
+
+const client = () => createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } })
+
+let passed = 0
+let failed = 0
+function check(name, ok, detail = '') {
+  if (ok) {
+    passed++
+    console.log(`  ✓ ${name}`)
+  } else {
+    failed++
+    console.log(`  ✗ ${name}${detail ? `  → ${detail}` : ''}`)
+  }
+}
+const denied = (res) => Boolean(res.error) || (Array.isArray(res.data) && res.data.length === 0)
+
+async function signUp(name) {
+  const c = client()
+  const email = `rls-${name.toLowerCase()}-${Date.now()}-${Math.floor(Math.random() * 1e6)}@example.test`
+  const { data, error } = await c.auth.signUp({
+    email,
+    password: `Test-${randomUUID()}`,
+    options: { data: { display_name: `Test ${name}` } },
+  })
+  if (error || !data.session) throw new Error(`Registrierung ${name} fehlgeschlagen: ${error?.message ?? 'keine Session (E-Mail-Bestätigung aktiv?)'}`)
+  return { c, id: data.user.id }
+}
+
+const now = () => new Date().toISOString()
+
+console.log(`\nRLS-Test gegen ${url}\n`)
+
+const A = await signUp('A')
+const B = await signUp('B')
+const anon = client()
+
+// ---------- Ausgangsdaten von A ----------
+const { data: globals } = await A.c.from('exercises').select('id,name').is('owner_id', null)
+const globalEx = globals[0]
+const exA = { id: randomUUID(), name: 'Geheimübung A', muscle_group: 'Arme', is_bodyweight: false, owner_id: A.id }
+const wA = { id: randomUUID(), user_id: A.id, date: '2025-11-01', notes: 'A privat', started_at: now(), finished_at: null }
+const sA = { id: randomUUID(), workout_id: wA.id, user_id: A.id, exercise_id: globalEx.id, set_number: 1, weight_kg: 100, reps: 5 }
+const sA2 = { id: randomUUID(), workout_id: wA.id, user_id: A.id, exercise_id: exA.id, set_number: 1, weight_kg: 20, reps: 10 }
+
+console.log('Vorbereitung (Nutzer A legt Daten an)')
+check('A: eigene Übung anlegen', !(await A.c.from('exercises').insert(exA)).error)
+check('A: Training anlegen', !(await A.c.from('workouts').insert(wA)).error)
+check('A: Satz mit globaler Übung', !(await A.c.from('workout_sets').insert(sA)).error)
+check('A: Satz mit eigener Übung', !(await A.c.from('workout_sets').insert(sA2)).error)
+check('A: Upsert (Offline-Wiederholung) ist idempotent', !(await A.c.from('workout_sets').upsert(sA, { onConflict: 'id' })).error)
+const profA = await A.c.from('profiles').select('*')
+check('Profil per Trigger angelegt, Anzeigename übernommen', profA.data?.length === 1 && profA.data[0].display_name === 'Test A')
+
+// ---------- Nicht angemeldet ----------
+console.log('\nNicht angemeldet (anon)')
+for (const t of ['profiles', 'exercises', 'workouts', 'workout_sets']) {
+  const r = await anon.from(t).select('*').limit(5)
+  check(`anon liest nichts aus ${t}`, denied(r), JSON.stringify(r.data ?? r.error))
+}
+check('anon kann kein Training anlegen', Boolean((await anon.from('workouts').insert({ ...wA, id: randomUUID() })).error))
+
+// ---------- Lesen als B ----------
+console.log('\nNutzer B liest')
+const bw = await B.c.from('workouts').select('*')
+check('B sieht keine Trainings von A', !bw.error && bw.data.every((w) => w.user_id === B.id))
+const bs = await B.c.from('workout_sets').select('*')
+check('B sieht keine Sätze von A', !bs.error && bs.data.every((s) => s.user_id === B.id))
+const be = await B.c.from('exercises').select('*')
+check('B sieht A’s eigene Übung nicht', !be.error && !be.data.some((e) => e.id === exA.id))
+check('B sieht die globalen Übungen', !be.error && be.data.filter((e) => e.owner_id === null).length >= 30)
+const bp = await B.c.from('profiles').select('*')
+check('B sieht nur das eigene Profil', !bp.error && bp.data.length === 1 && bp.data[0].id === B.id)
+check('B findet A’s Training auch nicht per ID', denied(await B.c.from('workouts').select('*').eq('id', wA.id)))
+
+// ---------- Ändern / Löschen als B ----------
+console.log('\nNutzer B versucht, Daten von A zu ändern')
+await B.c.from('workouts').update({ notes: 'gehackt' }).eq('id', wA.id)
+await B.c.from('workouts').delete().eq('id', wA.id)
+await B.c.from('workout_sets').update({ weight_kg: 1 }).eq('id', sA.id)
+await B.c.from('workout_sets').delete().eq('id', sA.id)
+await B.c.from('exercises').update({ name: 'gehackt' }).eq('id', exA.id)
+await B.c.from('exercises').update({ name: 'gehackt' }).eq('id', globalEx.id)
+await B.c.from('exercises').delete().eq('id', globalEx.id)
+await B.c.from('profiles').update({ display_name: 'gehackt' }).eq('id', A.id)
+
+const wB = { id: randomUUID(), user_id: B.id, date: '2025-11-02', notes: null, started_at: now(), finished_at: null }
+check('B: eigenes Training anlegen klappt', !(await B.c.from('workouts').insert(wB)).error)
+
+check('B: Upsert überschreibt A’s Training nicht', Boolean((await B.c.from('workouts').upsert({ ...wA, user_id: B.id, notes: 'gehackt' })).error))
+check('B: Upsert überschreibt A’s Satz nicht', Boolean((await B.c.from('workout_sets').upsert({ ...sA, user_id: B.id, workout_id: wB.id, weight_kg: 1 })).error))
+check('B: Training mit user_id von A anlegen scheitert', Boolean((await B.c.from('workouts').insert({ ...wB, id: randomUUID(), user_id: A.id })).error))
+check('B: Satz in A’s Training (als B) scheitert', Boolean((await B.c.from('workout_sets').insert({ ...sA, id: randomUUID(), user_id: B.id })).error))
+check('B: Satz in A’s Training (als A ausgegeben) scheitert', Boolean((await B.c.from('workout_sets').insert({ ...sA, id: randomUUID() })).error))
+check('B: Satz mit A’s privater Übung scheitert', Boolean((await B.c.from('workout_sets').insert({ id: randomUUID(), workout_id: wB.id, user_id: B.id, exercise_id: exA.id, set_number: 1, weight_kg: 10, reps: 5 })).error))
+check('B: globale Übung anlegen scheitert', Boolean((await B.c.from('exercises').insert({ name: 'Fake global', muscle_group: 'Core', owner_id: null })).error))
+check('B: Übung im Namen von A anlegen scheitert', Boolean((await B.c.from('exercises').insert({ name: 'Fake A', muscle_group: 'Core', owner_id: A.id })).error))
+check('B: Profil anlegen scheitert', Boolean((await B.c.from('profiles').insert({ id: randomUUID(), display_name: 'x' })).error))
+check('B: Trigger-Funktion nicht per API aufrufbar', Boolean((await B.c.rpc('handle_new_user')).error))
+
+const sB = { id: randomUUID(), workout_id: wB.id, user_id: B.id, exercise_id: globalEx.id, set_number: 1, weight_kg: 50, reps: 8 }
+check('B: eigenen Satz anlegen klappt', !(await B.c.from('workout_sets').insert(sB)).error)
+check('B: eigenen Satz in A’s Training verschieben scheitert', Boolean((await B.c.from('workout_sets').update({ workout_id: wA.id }).eq('id', sB.id)).error))
+check('B: eigenen Satz A zuschieben scheitert', Boolean((await B.c.from('workout_sets').update({ user_id: A.id }).eq('id', sB.id)).error))
+check('B: eigenes Training A zuschieben scheitert', Boolean((await B.c.from('workouts').update({ user_id: A.id }).eq('id', wB.id)).error))
+const exB = { id: randomUUID(), name: 'Übung B', muscle_group: 'Core', is_bodyweight: true, owner_id: B.id }
+check('B: eigene Übung anlegen klappt', !(await B.c.from('exercises').insert(exB)).error)
+check('B: eigene Übung global machen scheitert', Boolean((await B.c.from('exercises').update({ owner_id: null }).eq('id', exB.id)).error))
+check('B: Profil-ID ändern scheitert', Boolean((await B.c.from('profiles').update({ id: A.id }).eq('id', B.id)).error))
+
+// ---------- A prüft, dass alles unverändert ist ----------
+console.log('\nNutzer A prüft seine Daten')
+const aw = (await A.c.from('workouts').select('*').eq('id', wA.id)).data?.[0]
+check('A’s Training existiert und ist unverändert', aw?.notes === 'A privat' && aw?.user_id === A.id)
+const as = (await A.c.from('workout_sets').select('*').eq('id', sA.id)).data?.[0]
+check('A’s Satz existiert und ist unverändert', Number(as?.weight_kg) === 100 && as?.workout_id === wA.id)
+const ae = (await A.c.from('exercises').select('*').eq('id', exA.id)).data?.[0]
+check('A’s Übung ist unverändert', ae?.name === 'Geheimübung A')
+const ge = (await A.c.from('exercises').select('*').eq('id', globalEx.id)).data?.[0]
+check('Globale Übung ist unverändert', ge?.name === globalEx.name)
+const ap = (await A.c.from('profiles').select('*')).data?.[0]
+check('A’s Profil ist unverändert', ap?.display_name === 'Test A')
+check('A sieht keine Sätze von B', ((await A.c.from('workout_sets').select('*')).data ?? []).every((s) => s.user_id === A.id))
+
+// ---------- Integrität ----------
+console.log('\nIntegrität')
+check('Benutzte Übung kann nicht gelöscht werden', Boolean((await A.c.from('exercises').delete().eq('id', exA.id)).error) || (await A.c.from('exercises').select('id').eq('id', exA.id)).data?.length === 1)
+check('Ungültige Werte werden abgelehnt (negative Wdh.)', Boolean((await A.c.from('workout_sets').insert({ ...sA, id: randomUUID(), reps: -1 })).error))
+check('A: Training löschen klappt', !(await A.c.from('workouts').delete().eq('id', wA.id)).error)
+check('… und löscht seine Sätze mit (CASCADE)', ((await A.c.from('workout_sets').select('id').eq('workout_id', wA.id)).data ?? []).length === 0)
+check('A: unbenutzte eigene Übung löschen klappt', !(await A.c.from('exercises').delete().eq('id', exA.id)).error)
+
+console.log(`\n${passed} bestanden, ${failed} fehlgeschlagen\n`)
+process.exit(failed ? 1 : 0)
