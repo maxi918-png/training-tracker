@@ -28,6 +28,11 @@ export function WorkoutEditor({ workout, live, openPicker }: Props) {
   const [picker, setPicker] = useState(Boolean(openPicker))
   const [scrollTo, setScrollTo] = useState<string | null>(null)
 
+  // Auch öffnen, wenn der Wunsch erst nach dem ersten Rendern ankommt (Start im Training-Tab)
+  useEffect(() => {
+    if (openPicker) setPicker(true)
+  }, [openPicker])
+
   const blocks = useMemo(() => summary?.blocks ?? [], [summary])
 
   // Reihenfolge: wie hinzugefügt, danach Übungen, die nur in den Daten stehen (z. B. von einem anderen Gerät)
