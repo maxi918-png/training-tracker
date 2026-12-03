@@ -34,6 +34,7 @@ self.addEventListener('notificationclick', (event) => {
       const open = windows.find((c) => c.url.startsWith(self.registration.scope))
       if (open) {
         await open.focus()
+        if (hash) open.postMessage({ type: 'satzbuch-open', url: hash })
         return
       }
       await self.clients.openWindow(target)

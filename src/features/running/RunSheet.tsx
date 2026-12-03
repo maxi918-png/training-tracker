@@ -4,7 +4,9 @@ import { useMemo, useState } from 'react'
 import { Button } from '../../components/ui/Button'
 import { ConfirmSheet, Sheet } from '../../components/ui/Sheet'
 import { TextField } from '../../components/ui/TextField'
-import { deleteRun, saveRun } from '../../data/actions'
+import { deleteRun, saveRun, sharePost } from '../../data/actions'
+import { FeedShareRow } from '../feed/ShareRow'
+import { Switch } from '../../components/ui/Switch'
 import { useRunSheet } from '../../data/runSheet'
 import { useData } from '../../data/store'
 import { getIndex, useIndex } from '../../data/useIndex'
@@ -44,6 +46,8 @@ export function RunSheet() {
   const [more, setMore] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [share, setShare] = useState(false)
+  const shareMode = useData((s) => s.local.profile?.share_mode ?? null)
 
   // Beim Öffnen frisch befüllen (neuer Lauf oder vorhandener zum Bearbeiten)
   if (open && loaded !== session) {
@@ -69,6 +73,7 @@ export function RunSheet() {
       setRpe(null)
       setNotes('')
       setMore(false)
+      setShare(shareMode === 'auto')
     }
   }
 
@@ -117,6 +122,7 @@ export function RunSheet() {
       },
       existing?.id,
     )
+    if (!existing && share) sharePost({ runId: row.id })
     hide()
     const summary = getIndex(useData.getState().local).running.byId.get(row.id)
     const detail = `${fmtKm(row.distance_m)} in ${fmtRunTime(row.duration_s)} · ${fmtPace(p)} /km`
@@ -239,6 +245,20 @@ export function RunSheet() {
           </div>
 
           {error && <p className="-mt-1 px-1 text-[14px] text-danger">{error}</p>}
+
+          {existing ? (
+            <FeedShareRow runId={existing.id} />
+          ) : (
+            shareMode != null && (
+              <div className="flex items-center gap-3 rounded-[16px] bg-surface-2 py-1 pl-4 pr-3">
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-semibold">Im Feed teilen</span>
+                  <span className="block text-[12.5px] text-fg-3">Freunde sehen Strecke, Zeit und Pace</span>
+                </span>
+                <Switch checked={share} onChange={setShare} label="Im Feed teilen" />
+              </div>
+            )
+          )}
 
           <button
             type="button"

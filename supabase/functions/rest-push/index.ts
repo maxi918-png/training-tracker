@@ -46,20 +46,23 @@ Deno.serve(async (req) => {
     return json({ error: 'Konfiguration unvollständig' }, 500)
   }
 
-  let token: unknown
+  // { token } = Pausenende, { note } = Feed-Mitteilung (Like, Kommentar, neuer Freund)
+  let body: { token?: unknown; note?: unknown } = {}
   try {
-    token = (await req.json())?.token
+    body = (await req.json()) ?? {}
   } catch {
     /* ungültiger Body */
   }
+  const isNote = typeof body.note === 'string'
+  const token = isNote ? body.note : body.token
   if (typeof token !== 'string' || !UUID.test(token)) return json({ error: 'Token fehlt' }, 400)
 
-  const claim = await rpc('claim_rest_push', { p_token: token })
+  const claim = await rpc(isNote ? 'claim_notification' : 'claim_rest_push', { p_token: token })
   if (!claim.ok) {
     console.error('rest-push: claim fehlgeschlagen', claim.status, await claim.text())
     return json({ error: 'Datenbank nicht erreichbar' }, 502)
   }
-  const targets = (await claim.json()) as PushTarget[]
+  const targets = (await claim.json()) as (PushTarget & { title?: string; body?: string; url?: string })[]
 
   let sent = 0
   let removed = 0
@@ -67,7 +70,10 @@ Deno.serve(async (req) => {
     targets.map(async (target) => {
       try {
         // Kein Topic-Header: Apple lehnt ihn ab (BadWebPushTopic)
-        const res = await sendWebPush(target, PAYLOAD, VAPID, { ttl: 120, urgency: 'high' })
+        const payload = isNote
+          ? JSON.stringify({ title: target.title, body: target.body, tag: 'satzbuch-social', url: target.url })
+          : PAYLOAD
+        const res = await sendWebPush(target, payload, VAPID, isNote ? { ttl: 3600, urgency: 'normal' } : { ttl: 120, urgency: 'high' })
         const detail = await res.text()
         if (res.ok) sent++
         else if (res.status === 404 || res.status === 410) {

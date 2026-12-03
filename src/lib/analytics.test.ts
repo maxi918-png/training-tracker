@@ -25,6 +25,7 @@ function snapshot(workouts: Workout[], sets: WorkoutSet[]): Snapshot {
     workouts: Object.fromEntries(workouts.map((w) => [w.id, w])),
     sets: Object.fromEntries(sets.map((s) => [s.id, s])),
     runs: {},
+    posts: {},
   }
 }
 

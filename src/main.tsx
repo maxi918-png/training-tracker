@@ -6,6 +6,8 @@ import App from './App'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { Toaster } from './components/ui/Toaster'
 import { installRestPush } from './data/restPush'
+import { installPostSync } from './data/postSync'
+import { installFeedRefresh } from './data/feedRefresh'
 import { installThemeSync } from './data/settings'
 import { installSyncListeners } from './data/store'
 import { initAuth } from './lib/auth'
@@ -29,6 +31,8 @@ window.addEventListener('vite:preloadError', (event) => {
 })
 installSyncListeners()
 installRestPush()
+installPostSync()
+installFeedRefresh()
 void initAuth()
 
 // Service Worker: App-Shell aus dem Cache laden, Updates automatisch im Hintergrund holen.

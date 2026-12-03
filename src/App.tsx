@@ -10,6 +10,7 @@ import RegisterPage from './features/auth/RegisterPage'
 import { ForgotPasswordPage, NewPasswordPage } from './features/auth/PasswordPages'
 import DashboardPage from './features/dashboard/DashboardPage'
 import TrainingPage from './features/workout/TrainingPage'
+import InvitePage from './features/feed/InvitePage'
 
 // Seltener genutzte Seiten (u. a. mit Diagramm-Bibliothek) erst bei Bedarf laden
 const HistoryPage = lazy(() => import('./features/history/HistoryPage'))
@@ -18,6 +19,8 @@ const ProgressPage = lazy(() => import('./features/progress/ProgressPage'))
 const ExerciseProgressPage = lazy(() => import('./features/progress/ExerciseProgressPage'))
 const ProfilePage = lazy(() => import('./features/profile/ProfilePage'))
 const MyExercisesPage = lazy(() => import('./features/profile/MyExercisesPage'))
+const FeedPage = lazy(() => import('./features/feed/FeedPage'))
+const FriendsPage = lazy(() => import('./features/feed/FriendsPage'))
 
 function RequireAuth({ children }: { children: ReactNode }) {
   const status = useAuth((s) => s.status)
@@ -44,6 +47,8 @@ const routes = [
     children: [
       { index: true, element: <DashboardPage /> },
       { path: 'training', element: <TrainingPage /> },
+      { path: 'feed', element: <FeedPage /> },
+      { path: 'feed/freunde', element: <FriendsPage /> },
       { path: 'verlauf', element: <HistoryPage /> },
       { path: 'verlauf/:workoutId', element: <WorkoutDetailPage /> },
       { path: 'fortschritt', element: <ProgressPage /> },
@@ -56,6 +61,7 @@ const routes = [
   { path: '/registrieren', element: <GuestOnly><RegisterPage /></GuestOnly> },
   { path: '/passwort-vergessen', element: <ForgotPasswordPage /> },
   { path: '/passwort-neu', element: <NewPasswordPage /> },
+  { path: '/freund/:code', element: <InvitePage /> },
   { path: '*', element: <Navigate to="/" replace /> },
 ]
 

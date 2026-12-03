@@ -12,6 +12,7 @@ import { useIndex, useReady } from '../../data/useIndex'
 import { isActiveWorkout } from '../../lib/analytics'
 import { fmtDuration, fmtInt, fmtLongDate, fmtVolume, todayISO } from '../../lib/format'
 import { WorkoutEditor } from '../workout/WorkoutEditor'
+import { FeedShareRow } from '../feed/ShareRow'
 
 // Leere, nachgetragene Trainings beim Verlassen der Seite wieder entfernen.
 // (Verzögert, damit das doppelte Einhängen im React-StrictMode nichts löscht.)
@@ -106,6 +107,8 @@ export default function WorkoutDetailPage() {
         <Tile label="Volumen" value={fmtVolume(summary?.volume ?? 0)} />
         <Tile label="Rekorde" value={fmtInt(prs)} />
       </div>
+
+      {!active && (summary?.setCount ?? 0) > 0 && <FeedShareRow workoutId={workout.id} className="mt-3" />}
 
       <div className="mt-3 grid grid-cols-[auto_1fr] gap-2">
         <button

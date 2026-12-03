@@ -2,6 +2,9 @@ import { motion } from 'motion/react'
 import {
   Bell,
   ChevronRight,
+  Heart,
+  Share2,
+  Users,
   Cloud,
   CloudOff,
   Dumbbell,
@@ -26,6 +29,7 @@ import { Page } from '../../components/layout/Page'
 import { Button } from '../../components/ui/Button'
 import { ConfirmSheet, Sheet } from '../../components/ui/Sheet'
 import { Switch } from '../../components/ui/Switch'
+import { Segmented } from '../../components/ui/Segmented'
 import { TextField } from '../../components/ui/TextField'
 import { updateProfile } from '../../data/actions'
 import { useSession } from '../../data/session'
@@ -221,6 +225,48 @@ export default function ProfilePage() {
         </Link>
       </Group>
 
+      <Group title="Feed">
+        <Link to="/feed/freunde" className="block">
+          <Row icon={<Users size={19} />} label="Freunde" hint="Einladen, Code eingeben, verwalten">
+            <ChevronRight size={18} className="text-fg-3" />
+          </Row>
+        </Link>
+        <div className="border-t border-line px-4 pb-4 pt-3">
+          <div className="mb-2.5 flex items-center gap-3">
+            <IconBubble>
+              <Share2 size={19} />
+            </IconBubble>
+            <div className="min-w-0">
+              <p className="text-[16px] font-semibold">Trainings teilen</p>
+              <p className="text-[13px] leading-snug text-fg-3">
+                {profile?.share_mode === 'auto'
+                  ? 'Jedes beendete Training und jeder neue Lauf erscheinen im Feed.'
+                  : 'Du teilst einzelne Trainings selbst.'}
+              </p>
+            </div>
+          </div>
+          <Segmented
+            size="sm"
+            ariaLabel="Trainings teilen"
+            options={[
+              { value: 'auto', label: 'Automatisch' },
+              { value: 'manual', label: 'Nur von Hand' },
+            ]}
+            value={profile?.share_mode ?? 'manual'}
+            onChange={(v) => updateProfile({ share_mode: v })}
+          />
+        </div>
+        <div className="border-t border-line">
+          <Row icon={<Heart size={19} />} label="Feed-Mitteilungen" hint="Likes, Kommentare, neue Freunde">
+            <Switch
+              checked={profile?.notify_social ?? true}
+              onChange={(v) => updateProfile({ notify_social: v })}
+              label="Mitteilungen bei Likes, Kommentaren und neuen Freunden"
+            />
+          </Row>
+        </div>
+      </Group>
+
       <Group title="Darstellung">
         <div className="p-4">
           <ThemeSwitch value={theme} onChange={setTheme} />
@@ -256,7 +302,7 @@ export default function ProfilePage() {
       <Button variant="outline" size="lg" full className="mt-8 text-danger" icon={<LogOut size={19} />} onClick={() => setConfirmLogout(true)}>
         Abmelden
       </Button>
-      <p className="mt-6 text-center text-[12px] text-fg-3">Satzbuch · Deine Daten sieht nur du.</p>
+      <p className="mt-6 text-center text-[12px] text-fg-3">Satzbuch · Deine Daten sieht nur du – im Feed nur, was du teilst.</p>
 
       <Sheet
         open={editName}

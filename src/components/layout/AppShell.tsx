@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
-import { Suspense } from 'react'
-import { ScrollRestoration, useLocation, useOutlet } from 'react-router'
+import { Suspense, useEffect } from 'react'
+import { ScrollRestoration, useLocation, useNavigate, useOutlet } from 'react-router'
 import { BottomChrome } from '../workout/BottomChrome'
 import { RunSheet } from '../../features/running/RunSheet'
 import { CardSkeleton, Skeleton } from '../ui/Feedback'
@@ -19,6 +19,17 @@ export function AppShell() {
   const location = useLocation()
   const outlet = useOutlet()
   const depth = location.pathname.split('/').filter(Boolean).length
+  const navigate = useNavigate()
+
+  // Einladungslink geöffnet, bevor man angemeldet war → jetzt weiter zur Einladung
+  useEffect(() => {
+    try {
+      const code = localStorage.getItem('satzbuch-invite')
+      if (code) navigate(`/freund/${code}`, { replace: true })
+    } catch {
+      /* egal */
+    }
+  }, [navigate])
 
   return (
     <>

@@ -218,7 +218,34 @@ try {
   check('Nichts wird verschickt', received.length === 0)
   check('Pause bleibt unversendet liegen (wird später aufgeräumt)', sql(`select dispatched_at is null from private.rest_timers where user_id = ${lit(V.id)}`) === 't')
 
-  /* ---------- 5. Fremde dürfen nichts ---------- */
+  /* ---------- 5. Feed: Like löst Mitteilung aus ---------- */
+  console.log('\nFeed-Mitteilung')
+  received.length = 0
+  const wId = randomUUID()
+  const postId = randomUUID()
+  sql(`insert into public.workouts (id, user_id, date) values (${lit(wId)}, ${lit(U.id)}, current_date)`)
+  sql(
+    `insert into public.posts (id, user_id, workout_id, activity_date, summary) values (${lit(postId)}, ${lit(U.id)}, ${lit(wId)}, current_date, '{"v":1,"type":"workout","title":"Beine"}')`,
+  )
+  sql(`insert into private.friendships (user_a, user_b) values (least(${lit(U.id)}::uuid, ${lit(V.id)}::uuid), greatest(${lit(U.id)}::uuid, ${lit(V.id)}::uuid))`)
+  check('Freund V liked U’s Beitrag', (await V.c.rpc('set_like', { p_post: postId, p_liked: true })).data === 1)
+  check('Mitteilung kommt beim Gerät an', await waitFor(() => received.some((r) => r.path.startsWith('/ok/')), 15_000))
+  const note = received.find((r) => r.path.startsWith('/ok/'))
+  if (note) {
+    const p = decrypt(note.body, ok)
+    check('Inhalt: „Neues Like“ mit Name, Titel und Link zum Beitrag', p.title === 'Neues Like' && p.body.includes('„Beine“') && p.url === `#/feed?beitrag=${postId}`, JSON.stringify(p))
+  }
+  received.length = 0
+  await V.c.rpc('set_like', { p_post: postId, p_liked: false })
+  await V.c.rpc('set_like', { p_post: postId, p_liked: true })
+  await sleep(8000)
+  check('Erneutes Liken schickt keine zweite Mitteilung', received.length === 0, `empfangen: ${received.length}`)
+  sql(`update public.profiles set notify_social = false where id = ${lit(U.id)}`)
+  await V.c.rpc('add_comment', { p_post: postId, p_body: 'Stark!' })
+  await sleep(8000)
+  check('Mitteilungen abgeschaltet → nichts kommt', received.length === 0, `empfangen: ${received.length}`)
+
+  /* ---------- 6. Fremde dürfen nichts ---------- */
   console.log('\nZugriffsschutz')
   const anon = createClient(url, key, { auth: { persistSession: false } })
   check('Ohne Anmeldung keine Pause planbar', Boolean((await anon.rpc('schedule_rest_push', { p_seconds: 5 })).error))

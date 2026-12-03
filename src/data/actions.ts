@@ -1,8 +1,10 @@
 /** Fachliche Aktionen – alles, was die Oberfläche an Daten ändert, läuft hier durch. */
 import { todayISO } from '../lib/format'
-import type { Exercise, MuscleGroup, ProfilePatch, Run, Workout, WorkoutSet } from '../lib/types'
+import { runPostSummary, workoutPostSummary } from '../lib/feed'
+import type { Exercise, MuscleGroup, Post, PostSummary, ProfilePatch, Run, Workout, WorkoutSet } from '../lib/types'
 import { uuid } from '../lib/uuid'
 import { enqueue, useData } from './store'
+import { getIndex } from './useIndex'
 
 const nowISO = () => new Date().toISOString()
 
@@ -38,6 +40,8 @@ export function updateWorkout(id: string, patch: Partial<Pick<Workout, 'date' | 
 
 export function finishWorkout(id: string) {
   updateWorkout(id, { finished_at: nowISO() })
+  const w = useData.getState().local.workouts[id]
+  if (w) autoShare({ workoutId: id }, w.date)
 }
 
 export function deleteWorkout(id: string) {
@@ -187,6 +191,62 @@ export function saveRun(input: RunInput, id?: string): Run {
 
 export function deleteRun(id: string) {
   enqueue({ kind: 'delete', table: 'runs', rowId: id })
+}
+
+/* ---------- Feed ---------- */
+
+/** Training oder Lauf im Feed teilen (oder Beschreibung ändern). Liefert false, wenn es nichts zu teilen gibt. */
+export function sharePost(target: { workoutId?: string; runId?: string }, caption?: string | null): boolean {
+  const user_id = requireUser()
+  const local = useData.getState().local
+  const index = getIndex(local)
+  const existing = Object.values(local.posts).find(
+    (p) => (target.workoutId && p.workout_id === target.workoutId) || (target.runId && p.run_id === target.runId),
+  )
+  let summary: PostSummary | null = null
+  let date = ''
+  if (target.workoutId) {
+    const w = index.workoutById.get(target.workoutId)
+    if (!w || w.setCount === 0) return false
+    summary = workoutPostSummary(w, index)
+    date = w.workout.date
+  } else if (target.runId) {
+    const r = index.running.byId.get(target.runId)
+    if (!r) return false
+    summary = runPostSummary(r)
+    date = r.run.date
+  }
+  if (!summary) return false
+  const row: Post = {
+    id: existing?.id ?? uuid(),
+    user_id,
+    workout_id: target.workoutId ?? null,
+    run_id: target.runId ?? null,
+    activity_date: date,
+    summary,
+    caption: caption === undefined ? (existing?.caption ?? null) : caption?.trim() ? caption.trim().slice(0, 300) : null,
+    created_at: existing?.created_at ?? nowISO(),
+  }
+  enqueue({ kind: 'upsert', table: 'posts', row })
+  return true
+}
+
+export function unsharePost(postId: string) {
+  enqueue({ kind: 'delete', table: 'posts', rowId: postId })
+}
+
+export const postFor = (target: { workoutId?: string; runId?: string }) =>
+  Object.values(useData.getState().local.posts).find(
+    (p) => (target.workoutId && p.workout_id === target.workoutId) || (target.runId && p.run_id === target.runId),
+  )
+
+/** Automatisch teilen, wenn so eingestellt – nur frische Trainings (heute/gestern), nichts Nachgetragenes */
+export function autoShare(target: { workoutId?: string; runId?: string }, date: string) {
+  const profile = useData.getState().local.profile
+  if (profile?.share_mode !== 'auto') return
+  const yesterday = new Date(Date.now() - 36 * 3600_000).toISOString().slice(0, 10)
+  if (date < yesterday) return
+  sharePost(target)
 }
 
 /* ---------- Hilfen ---------- */

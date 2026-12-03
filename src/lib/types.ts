@@ -13,11 +13,18 @@ export interface Profile {
   body_weight_kg?: number | null
   /** Übungen, die in der Übungsauswahl ausgeblendet sind */
   hidden_exercise_ids?: string[]
+  /** Feed: Trainings automatisch teilen oder nur von Hand (null = noch nicht entschieden) */
+  share_mode?: 'auto' | 'manual' | null
+  /** Mitteilungen bei Likes, Kommentaren und neuen Freunden */
+  notify_social?: boolean
 }
 
 /** Felder des Profils, die die App ändern darf */
 export type ProfilePatch = Partial<
-  Pick<Profile, 'display_name' | 'weekly_goal' | 'rest_seconds' | 'body_weight_kg' | 'hidden_exercise_ids'>
+  Pick<
+    Profile,
+    'display_name' | 'weekly_goal' | 'rest_seconds' | 'body_weight_kg' | 'hidden_exercise_ids' | 'share_mode' | 'notify_social'
+  >
 >
 
 export const DEFAULT_REST_SECONDS = 210
@@ -81,6 +88,45 @@ export interface Run {
   created_at: string
 }
 
+/** Was Freunde von einem Training sehen – eine Zusammenfassung, nie die Rohdaten */
+export type PostSummary =
+  | {
+      v: 1
+      type: 'workout'
+      title: string
+      durationMin: number | null
+      sets: number
+      volume: number
+      exercises: { name: string; sets: number; best: string }[]
+      prs: { name: string; label: string; value: string }[]
+    }
+  | {
+      v: 1
+      type: 'run'
+      title: string
+      distance_m: number
+      duration_s: number
+      pace: number
+      elevation_gain_m: number | null
+      avg_heart_rate: number | null
+      kind: RunKind
+      className: string | null
+      classPace: number | null
+      record: boolean
+    }
+
+/** Eigener Beitrag im Feed (Freunde sehen ihn über get_feed) */
+export interface Post {
+  id: string
+  user_id: string
+  workout_id: string | null
+  run_id: string | null
+  activity_date: string
+  summary: PostSummary
+  caption: string | null
+  created_at: string
+}
+
 export interface Snapshot {
   profile: Profile | null
   exercises: Record<string, Exercise>
@@ -88,15 +134,18 @@ export interface Snapshot {
   sets: Record<string, WorkoutSet>
   /** fehlt in Zwischenspeichern von vor dem Lauf-Update */
   runs: Record<string, Run>
+  /** eigene Feed-Beiträge (fehlt in Zwischenspeichern von vor dem Feed-Update) */
+  posts: Record<string, Post>
 }
 
-export type TableName = 'exercises' | 'workouts' | 'workout_sets' | 'runs'
+export type TableName = 'exercises' | 'workouts' | 'workout_sets' | 'runs' | 'posts'
 
 export type Op =
   | { opId: string; kind: 'upsert'; table: 'exercises'; row: Exercise }
   | { opId: string; kind: 'upsert'; table: 'workouts'; row: Workout }
   | { opId: string; kind: 'upsert'; table: 'workout_sets'; row: WorkoutSet }
   | { opId: string; kind: 'upsert'; table: 'runs'; row: Run }
+  | { opId: string; kind: 'upsert'; table: 'posts'; row: Post }
   | { opId: string; kind: 'delete'; table: TableName; rowId: string }
   | { opId: string; kind: 'profile'; patch: ProfilePatch }
 
@@ -109,4 +158,5 @@ export const emptySnapshot = (): Snapshot => ({
   workouts: {},
   sets: {},
   runs: {},
+  posts: {},
 })

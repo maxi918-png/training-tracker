@@ -190,6 +190,52 @@ const ar = (await A.c.from('runs').select('*').eq('id', runA.id)).data?.[0]
 check('A’s Lauf ist unverändert', ar?.duration_s === 3133 && ar?.notes === 'A privat' && ar?.user_id === A.id)
 check('A: eigenen Lauf löschen klappt', !(await A.c.from('runs').delete().eq('id', runA.id)).error)
 
+// ---------- Feed (Update 12/2026) ----------
+console.log('\nFeed: Freunde, Beiträge, Likes, Kommentare')
+const C = await signUp('C')
+const postA = { id: randomUUID(), user_id: A.id, workout_id: wA.id, run_id: null, activity_date: wA.date, summary: { v: 1, type: 'workout', title: 'Geheimtraining' }, caption: 'nur für Freunde' }
+check('A: eigenen Beitrag teilen klappt', !(await A.c.from('posts').insert(postA)).error)
+check('B: Beitrag zu A’s Training anlegen scheitert', Boolean((await B.c.from('posts').insert({ ...postA, id: randomUUID(), user_id: B.id })).error))
+check('B: Beiträge-Tabelle zeigt A’s Beitrag nicht', ((await B.c.from('posts').select('*').eq('id', postA.id)).data ?? []).length === 0)
+check('Fremder (noch kein Freund) sieht A’s Beitrag nicht im Feed', ((await B.c.rpc('get_feed', {})).data ?? []).every((p) => p.id !== postA.id))
+check('Fremder kann nicht liken', Boolean((await B.c.rpc('set_like', { p_post: postA.id, p_liked: true })).error))
+check('Fremder kann nicht kommentieren', Boolean((await B.c.rpc('add_comment', { p_post: postA.id, p_body: 'hallo' })).error))
+check('Fremder bekommt keine Likes/Kommentare', (await B.c.rpc('get_post_social', { p_post: postA.id })).data == null)
+check('Freundschafts-Tabellen nicht über die API erreichbar', Boolean((await A.c.schema('private').from('friendships').select('*')).error))
+check('Anonym: kein Feed', Boolean((await anon.rpc('get_feed', {})).error))
+const codeA = (await A.c.rpc('my_friend_code')).data
+check('A bekommt einen Freundes-Code', /^[A-HJ-NP-Z2-9]{8}$/.test(codeA ?? ''), String(codeA))
+check('Eigenen Code einlösen scheitert', Boolean((await A.c.rpc('redeem_friend_code', { p_code: codeA })).error))
+check('Falscher Code scheitert', Boolean((await B.c.rpc('redeem_friend_code', { p_code: 'AAAA-AAAA' })).error))
+const prev = (await B.c.rpc('preview_friend_code', { p_code: codeA.toLowerCase().replace(/(.{4})/, '$1-') })).data?.[0]
+check('Vorschau zeigt Namen (Code unabhängig von Schreibweise)', prev?.display_name === 'Test A' && prev?.own === false)
+check('B: Code von A einlösen klappt', !(await B.c.rpc('redeem_friend_code', { p_code: codeA })).error)
+const feedB = (await B.c.rpc('get_feed', {})).data ?? []
+const seen = feedB.find((p) => p.id === postA.id)
+check('Freund B sieht A’s Beitrag mit Autor und Beschreibung', seen?.author === 'Test A' && seen?.caption === 'nur für Freunde' && seen?.own === false)
+check('… aber weiterhin nicht A’s Trainingsdaten', ((await B.c.from('workouts').select('*').eq('id', wA.id)).data ?? []).length === 0 && ((await B.c.from('workout_sets').select('*').eq('workout_id', wA.id)).data ?? []).length === 0)
+check('… und nicht A’s Körpergewicht/Profil', ((await B.c.from('profiles').select('*').eq('id', A.id)).data ?? []).length === 0)
+check('Freund B kann liken', (await B.c.rpc('set_like', { p_post: postA.id, p_liked: true })).data === 1)
+check('Doppeltes Like zählt einmal', (await B.c.rpc('set_like', { p_post: postA.id, p_liked: true })).data === 1)
+const cid = (await B.c.rpc('add_comment', { p_post: postA.id, p_body: 'Stark! 💪' })).data
+check('Freund B kann kommentieren', typeof cid === 'string')
+check('Leerer Kommentar wird abgelehnt', Boolean((await B.c.rpc('add_comment', { p_post: postA.id, p_body: '   ' })).error))
+const social = (await A.c.rpc('get_post_social', { p_post: postA.id })).data
+check('A sieht Like und Kommentar von B', social?.likes?.[0]?.name === 'Test B' && social?.comments?.[0]?.body === 'Stark! 💪' && social?.comments?.[0]?.can_delete === true)
+const act = (await A.c.rpc('get_activity', {})).data ?? []
+check('A’s Aktivität: Like, Kommentar, neuer Freund', ['like', 'comment', 'friend'].every((k) => act.some((a) => a.kind === k && a.actor === 'Test B')))
+check('Dritte Person C sieht nichts davon', ((await C.c.rpc('get_feed', {})).data ?? []).length === 0 && (await C.c.rpc('get_post_social', { p_post: postA.id })).data == null)
+check('C kann B’s Kommentar nicht löschen', !(await C.c.rpc('delete_comment', { p_comment: cid })).error && (await A.c.rpc('get_post_social', { p_post: postA.id })).data?.comments?.length === 1)
+check('A (Beitrag gehört A) darf B’s Kommentar löschen', !(await A.c.rpc('delete_comment', { p_comment: cid })).error && (await A.c.rpc('get_post_social', { p_post: postA.id })).data?.comments?.length === 0)
+const friendsB = (await B.c.rpc('get_friends')).data ?? []
+check('Freundesliste: du selbst und A mit Wochenzahl', friendsB.length === 2 && friendsB.some((f) => f.is_self) && friendsB.some((f) => f.display_name === 'Test A' && typeof f.week_count === 'number'))
+check('B: A als Freund entfernen klappt', !(await B.c.rpc('remove_friend', { p_user: A.id })).error)
+check('… danach sieht B A’s Beitrag nicht mehr', ((await B.c.rpc('get_feed', {})).data ?? []).every((p) => p.id !== postA.id))
+check('… und kann nicht mehr liken', Boolean((await B.c.rpc('set_like', { p_post: postA.id, p_liked: false })).error))
+const newCode = (await A.c.rpc('regenerate_friend_code')).data
+check('Neuer Code macht den alten ungültig', newCode !== codeA && Boolean((await C.c.rpc('redeem_friend_code', { p_code: codeA })).error))
+check('Mitteilungs-Verteiler nicht per API aufrufbar', Boolean((await A.c.rpc('dispatch_notifications')).error))
+
 // ---------- Integrität ----------
 console.log('\nIntegrität')
 check('Benutzte Übung kann nicht gelöscht werden', Boolean((await A.c.from('exercises').delete().eq('id', exA.id)).error) || (await A.c.from('exercises').select('id').eq('id', exA.id)).data?.length === 1)

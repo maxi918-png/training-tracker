@@ -15,6 +15,7 @@ import type { WorkoutSummary } from '../../lib/analytics'
 import { fmtClock, fmtDuration, fmtInt, fmtLongDate, fmtNum, fmtRelativeDay, fmtVolume, todayISO } from '../../lib/format'
 import { haptic } from '../../lib/haptics'
 import { WorkoutEditor } from './WorkoutEditor'
+import { FeedShareRow } from '../feed/ShareRow'
 
 export default function TrainingPage() {
   const ready = useReady()
@@ -345,7 +346,9 @@ function SummarySheet({ workoutId, onClose }: { workoutId: string | null; onClos
             </ul>
           )}
 
-          <div className="mt-6 grid gap-2.5">
+          <FeedShareRow workoutId={summary.workout.id} className="mt-4 text-left" />
+
+          <div className="mt-3 grid gap-2.5">
             <Button
               size="lg"
               full
