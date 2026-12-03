@@ -1,6 +1,6 @@
 # Satzbuch
 
-Krafttraining- und Lauf-Tracker als Web-App fürs iPhone („Zum Home-Bildschirm“): Sätze mit Gewicht und Wiederholungen eintragen, Läufe nachtragen, Rekorde feiern und den Fortschritt in Diagrammen sehen – beim Laufen als bereinigte Pace je Distanzklasse. Mehrere Nutzer, jeder sieht nur seine eigenen Daten.
+Krafttraining- und Lauf-Tracker als Web-App fürs iPhone („Zum Home-Bildschirm“): Sätze mit Gewicht und Wiederholungen eintragen, Läufe nachtragen, Rekorde feiern und den Fortschritt in Diagrammen sehen – beim Laufen als bereinigte Pace je Distanzklasse. Im Feed sehen Freunde die geteilten Trainings, liken und kommentieren. Mehrere Nutzer, jeder sieht nur seine eigenen Daten.
 
 **Einrichtung:** siehe [SETUP.md](SETUP.md).
 
@@ -26,7 +26,8 @@ src/data/store.ts          lokaler Datenspeicher mit Offline-Warteschlange
 src/data/actions.ts        alle Datenänderungen der App
 src/lib/analytics.ts       e1RM, Rekorde, Wochenstatistik, Serie
 src/lib/running.ts         Laufen: Distanzklassen, bereinigte Pace, Kalman-Trend
-src/features/*             Seiten: Start, Training, Verlauf, Fortschritt, Profil, Login, Lauf-Fenster
+src/features/*             Seiten: Start, Training, Feed, Verlauf, Fortschritt, Profil, Login, Lauf-Fenster
+src/lib/feed.ts            Feed: Zusammenfassungen für Beiträge, Freundes-Codes
 src/components/*           UI-Bausteine und Layout
 ```
 
@@ -51,3 +52,10 @@ Die App lädt den eigenen Datenbestand einmal und hält ihn im Gerät (IndexedDB
 - **Distanzklassen** auf einem logarithmischen Raster (Faktor ≈ √2): 3 · 5 · 7 · 10 · 15 · 21,1 · 30 · 42,2 km. Die Grenzen liegen *zwischen* den Standardstrecken, damit GPS-Schwankungen einen 10er nicht in eine andere Klasse schieben.
 - **Bereinigte Pace:** ln(Pace) = Form(t) + β·ln(Strecke/10 km) + γ·Höhenmeter/Strecke + δ·Art. β (Riegel-Exponent − 1), γ (Höhenmeter-Kosten) und δ (Tempo/Wettkampf) starten mit Literaturwerten und werden pro Person gelernt.
 - **Trend:** Zustandsraummodell mit Kalman-Filter und Rauch-Tung-Striebel-Glättung, Rauschgrößen per Maximum-a-posteriori, Ausreißer per Huber-Gewichtung gedämpft; je Klasse ein eigener Glätter mit Start aus der Gesamtform (Partial Pooling). Getestet mit künstlichen Daten bekannter Wahrheit (`src/lib/running.test.ts`).
+
+## Feed in Kürze
+
+- **Freunde** verbinden sich über einen persönlichen 8-stelligen Code (ohne verwechselbare Zeichen) oder einen Einladungslink; Freundschaften sind gegenseitig.
+- **Beiträge** sind Zusammenfassungen (Titel, Kennzahlen, Highlights) – Freunde bekommen nie Zugriff auf Trainings-, Satz-, Lauf- oder Profiltabellen. Teilen automatisch oder von Hand, jederzeit wieder entfernbar; geteilte Beiträge ziehen Änderungen am Training automatisch nach.
+- **Sicherheit:** Freundschaften, Likes, Kommentare und Mitteilungen liegen im nicht öffentlichen Schema `private`; die App erreicht sie nur über Funktionen, die jede Anfrage gegen die Freundschaft prüfen (`scripts/test-rls.mjs`).
+- **Mitteilungen** bei Likes, Kommentaren und neuen Freunden laufen über dieselbe Edge Function wie die Pausen-Mitteilung (`scripts/test-push.mjs`).
