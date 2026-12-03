@@ -24,6 +24,7 @@ function snapshot(workouts: Workout[], sets: WorkoutSet[]): Snapshot {
     exercises: { [bench.id]: bench, [pullup.id]: pullup },
     workouts: Object.fromEntries(workouts.map((w) => [w.id, w])),
     sets: Object.fromEntries(sets.map((s) => [s.id, s])),
+    runs: {},
   }
 }
 
@@ -84,12 +85,12 @@ describe('Wochenstatistik', () => {
   const sets = ws.map((w) => set(w.id, bench.id, 1, 50, 5))
   const index = buildIndex(snapshot(ws, sets), now)
 
-  it('zählt die Serie in Wochen inklusive der laufenden', () => expect(streakWeeks(index.workouts, now)).toBe(3))
+  it('zählt die Serie in Wochen inklusive der laufenden', () => expect(streakWeeks(index.activities, now)).toBe(3))
   it('bricht die Serie nicht, solange die laufende Woche noch leer ist', () => {
-    expect(streakWeeks(index.workouts, new Date('2025-03-17T08:00:00'))).toBe(3)
+    expect(streakWeeks(index.activities, new Date('2025-03-17T08:00:00'))).toBe(3)
   })
   it('liefert Trainings pro Woche', () => {
-    expect(weeklyCounts(index.workouts, 3, now).map((w) => w.count)).toEqual([1, 2, 1])
+    expect(weeklyCounts(index.activities, 3, now).map((w) => w.count)).toEqual([1, 2, 1])
   })
 })
 

@@ -1,5 +1,5 @@
 import { motion } from 'motion/react'
-import { CalendarPlus, Ellipsis, Flag, Play, Repeat, Timer, Trash2, Trophy } from 'lucide-react'
+import { CalendarPlus, ChevronRight, Ellipsis, Flag, Footprints, Play, Repeat, Timer, Trash2, Trophy } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { Page } from '../../components/layout/Page'
@@ -7,6 +7,7 @@ import { Button, IconButton } from '../../components/ui/Button'
 import { CardSkeleton, SectionTitle } from '../../components/ui/Feedback'
 import { ConfirmSheet, Sheet } from '../../components/ui/Sheet'
 import { deleteWorkout, finishWorkout, startWorkout } from '../../data/actions'
+import { openRunSheet } from '../../data/runSheet'
 import { useSession } from '../../data/session'
 import { useData } from '../../data/store'
 import { useIndex, useReady } from '../../data/useIndex'
@@ -213,6 +214,24 @@ function StartScreen() {
           Training starten
         </motion.button>
       </motion.div>
+
+      <motion.button
+        whileTap={{ scale: 0.98 }}
+        onClick={() => {
+          haptic()
+          openRunSheet()
+        }}
+        className="card mt-3 flex w-full items-center gap-3.5 p-4 text-left"
+      >
+        <span className="flex size-11 shrink-0 items-center justify-center rounded-[14px] bg-accent-soft text-accent-fg">
+          <Footprints size={21} strokeWidth={2.3} />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[16px] font-semibold">Lauf eintragen</span>
+          <span className="block text-[14px] text-fg-2">Strecke, Zeit, Höhenmeter</span>
+        </span>
+        <ChevronRight size={18} className="shrink-0 text-fg-3" />
+      </motion.button>
 
       {recent.length > 0 && (
         <>

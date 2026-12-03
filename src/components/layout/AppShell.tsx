@@ -2,6 +2,7 @@ import { motion } from 'motion/react'
 import { Suspense } from 'react'
 import { ScrollRestoration, useLocation, useOutlet } from 'react-router'
 import { BottomChrome } from '../workout/BottomChrome'
+import { RunSheet } from '../../features/running/RunSheet'
 import { CardSkeleton, Skeleton } from '../ui/Feedback'
 
 export function PageFallback() {
@@ -31,6 +32,7 @@ export function AppShell() {
         <Suspense fallback={<PageFallback />}>{outlet}</Suspense>
       </motion.main>
       <BottomChrome />
+      <RunSheet />
       <ScrollRestoration />
     </>
   )

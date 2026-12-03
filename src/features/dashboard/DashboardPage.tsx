@@ -1,17 +1,19 @@
 import { motion } from 'motion/react'
-import { ChevronRight, CloudOff, Dumbbell, Flame, Play, Trophy } from 'lucide-react'
+import { ChevronRight, CloudOff, Dumbbell, Flame, Footprints, Play, Trophy } from 'lucide-react'
 import { useMemo } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { format } from 'date-fns'
 import { Page } from '../../components/layout/Page'
-import { WorkoutCard } from '../../components/WorkoutCard'
+import { ActivityCard } from '../../components/ActivityCard'
 import { CardSkeleton, EmptyState, ProgressRing, SectionTitle, Skeleton } from '../../components/ui/Feedback'
 import { startWorkout } from '../../data/actions'
+import { openRunSheet } from '../../data/runSheet'
 import { useData } from '../../data/store'
 import { useIndex, useProfile, useReady } from '../../data/useIndex'
-import { e1rm, PR_LABEL, streakWeeks, weekStart, workoutsThisWeek } from '../../lib/analytics'
+import { e1rm, PR_LABEL, streakWeeks, thisWeek, weekStart } from '../../lib/analytics'
 import { fmtE1RM, fmtLongDate, fmtNum, fmtRelativeDay, fmtVolume, greeting, todayISO } from '../../lib/format'
 import { haptic } from '../../lib/haptics'
+import { classById, fmtKmTotal, fmtPace } from '../../lib/running'
 import { useAuth } from '../../lib/auth'
 import { cn } from '../../lib/cn'
 
@@ -28,23 +30,32 @@ export default function DashboardPage() {
   const name = profile?.display_name ?? metaName ?? ''
   const goal = profile?.weekly_goal ?? 3
 
+  // Wochenziel und Serie zählen jedes Training – Krafttraining und Lauf
   const stats = useMemo(() => {
     const now = new Date()
-    const thisWeek = workoutsThisWeek(index.workouts, now)
+    const week = thisWeek(index.activities, now)
     const ws = weekStart(now)
     const days = DAYS.map((label, i) => {
       const d = new Date(ws)
       d.setDate(ws.getDate() + i)
       const iso = format(d, 'yyyy-MM-dd')
-      return { label, iso, trained: thisWeek.some((w) => w.workout.date === iso), today: iso === todayISO() }
+      return { label, iso, trained: week.some((a) => a.date === iso), today: iso === todayISO() }
     })
-    return {
-      count: thisWeek.length,
-      volume: thisWeek.reduce((s, w) => s + w.volume, 0),
-      streak: streakWeeks(index.workouts, now),
-      days,
+    let volume = 0
+    let meters = 0
+    for (const a of week) {
+      if (a.type === 'workout') volume += a.workout.volume
+      else meters += a.run.run.distance_m
     }
-  }, [index.workouts])
+    return { count: week.length, volume, meters, streak: streakWeeks(index.activities, now), days }
+  }, [index.activities])
+
+  // Neueste Rekorde aus Kraft (Gewicht, 1RM, Wdh.) und Laufen (Bestwert je Distanzklasse)
+  const records = useMemo(() => {
+    const strength = index.prEvents.map((p) => ({ type: 'strength' as const, date: p.date, key: `${p.workoutId}-${p.exerciseId}`, p }))
+    const runs = index.running.recordEvents.map((e) => ({ type: 'run' as const, date: e.date, key: `run-${e.runId}`, e }))
+    return [...strength, ...runs].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8)
+  }, [index.prEvents, index.running.recordEvents])
 
   const start = () => {
     haptic()
@@ -83,6 +94,23 @@ export default function DashboardPage() {
               </span>
             </span>
             <ChevronRight size={22} className="relative opacity-60" />
+          </motion.button>
+          <motion.button
+            whileTap={{ scale: 0.98 }}
+            onClick={() => {
+              haptic()
+              openRunSheet()
+            }}
+            className="card mt-2.5 flex w-full items-center gap-3.5 px-4 py-3 text-left"
+          >
+            <span className="flex size-10 items-center justify-center rounded-full bg-accent-soft text-accent-fg">
+              <Footprints size={20} strokeWidth={2.3} />
+            </span>
+            <span className="flex-1">
+              <span className="block text-[16px] font-semibold">Lauf eintragen</span>
+              <span className="block text-[13px] text-fg-3">Strecke, Zeit, Höhenmeter</span>
+            </span>
+            <ChevronRight size={18} className="text-fg-3" />
           </motion.button>
 
           {/* Woche & Serie */}
@@ -135,31 +163,61 @@ export default function DashboardPage() {
               </div>
             </div>
           </div>
-          {stats.volume > 0 && (
+          {(stats.volume > 0 || stats.meters > 0) && (
             <p className="mt-2.5 px-1 text-[13px] text-fg-3">
-              Bewegtes Gewicht diese Woche: <span className="font-semibold text-fg-2">{fmtVolume(stats.volume)}</span>
+              Diese Woche:{' '}
+              {stats.volume > 0 && (
+                <>
+                  bewegt <span className="font-semibold text-fg-2">{fmtVolume(stats.volume)}</span>
+                </>
+              )}
+              {stats.volume > 0 && stats.meters > 0 && ' · '}
+              {stats.meters > 0 && (
+                <>
+                  gelaufen <span className="font-semibold text-fg-2">{fmtKmTotal(stats.meters)}</span>
+                </>
+              )}
             </p>
           )}
 
-          {index.workouts.length === 0 ? (
+          {index.activities.length === 0 ? (
             <div className="card mt-6">
               <EmptyState
                 icon={<Dumbbell size={30} />}
                 title="Noch kein Training"
-                text="Starte dein erstes Training – hier siehst du danach deine Woche, Serien und Rekorde."
+                text="Starte dein erstes Training oder trag einen Lauf ein – hier siehst du danach deine Woche, Serien und Rekorde."
               />
             </div>
           ) : (
             <>
-              {index.prEvents.length > 0 && (
+              {records.length > 0 && (
                 <>
                   <SectionTitle>Neueste Rekorde</SectionTitle>
                   <div className="no-scrollbar -mx-5 flex snap-x gap-3 overflow-x-auto px-5 pb-1">
-                    {index.prEvents.slice(0, 8).map((p) => {
+                    {records.map((rec) => {
+                      if (rec.type === 'run') {
+                        const cls = classById(rec.e.classId)
+                        return (
+                          <Link
+                            key={rec.key}
+                            to="/fortschritt"
+                            state={{ view: 'run', cls: rec.e.classId }}
+                            className="card w-[168px] shrink-0 snap-start p-4"
+                          >
+                            <span className="flex size-9 items-center justify-center rounded-full bg-gold-soft text-gold">
+                              <Footprints size={17} strokeWidth={2.5} />
+                            </span>
+                            <p className="mt-3 truncate text-[15px] font-semibold">{cls?.name}</p>
+                            <p className="font-display mt-0.5 text-[20px] font-bold tracking-tight">{fmtPace(rec.e.pace)} /km</p>
+                            <p className="mt-0.5 truncate text-[12.5px] text-fg-3">Bestwert · {fmtRelativeDay(rec.e.date)}</p>
+                          </Link>
+                        )
+                      }
+                      const p = rec.p
                       const ex = index.histories.get(p.exerciseId)?.exercise
                       return (
                         <Link
-                          key={`${p.workoutId}-${p.exerciseId}`}
+                          key={rec.key}
                           to={`/fortschritt/${p.exerciseId}`}
                           className="card w-[168px] shrink-0 snap-start p-4"
                         >
@@ -194,8 +252,8 @@ export default function DashboardPage() {
                 Letzte Trainings
               </SectionTitle>
               <div className="flex flex-col gap-2.5">
-                {index.workouts.slice(0, 4).map((w) => (
-                  <WorkoutCard key={w.workout.id} summary={w} />
+                {index.activities.slice(0, 4).map((a) => (
+                  <ActivityCard key={a.id} activity={a} />
                 ))}
               </div>
             </>

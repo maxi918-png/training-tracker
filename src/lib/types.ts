@@ -55,19 +55,48 @@ export interface WorkoutSet {
   created_at: string
 }
 
+/** Art eines Laufs – beeinflusst, wie er im Pace-Trend berücksichtigt wird */
+export type RunKind = 'easy' | 'tempo' | 'interval' | 'race'
+
+export const RUN_KINDS: { value: RunKind; label: string; title: string }[] = [
+  { value: 'easy', label: 'Locker', title: 'Lauf' },
+  { value: 'tempo', label: 'Tempo', title: 'Tempolauf' },
+  { value: 'interval', label: 'Intervalle', title: 'Intervalllauf' },
+  { value: 'race', label: 'Wettkampf', title: 'Wettkampf' },
+]
+
+/** Ein nachträglich eingetragener Lauf – nur Messwerte, alles Weitere berechnet die App */
+export interface Run {
+  id: string
+  user_id: string
+  /** Lokales Datum im Format yyyy-MM-dd */
+  date: string
+  distance_m: number
+  duration_s: number
+  elevation_gain_m: number | null
+  avg_heart_rate: number | null
+  rpe: number | null
+  kind: RunKind
+  notes: string | null
+  created_at: string
+}
+
 export interface Snapshot {
   profile: Profile | null
   exercises: Record<string, Exercise>
   workouts: Record<string, Workout>
   sets: Record<string, WorkoutSet>
+  /** fehlt in Zwischenspeichern von vor dem Lauf-Update */
+  runs: Record<string, Run>
 }
 
-export type TableName = 'exercises' | 'workouts' | 'workout_sets'
+export type TableName = 'exercises' | 'workouts' | 'workout_sets' | 'runs'
 
 export type Op =
   | { opId: string; kind: 'upsert'; table: 'exercises'; row: Exercise }
   | { opId: string; kind: 'upsert'; table: 'workouts'; row: Workout }
   | { opId: string; kind: 'upsert'; table: 'workout_sets'; row: WorkoutSet }
+  | { opId: string; kind: 'upsert'; table: 'runs'; row: Run }
   | { opId: string; kind: 'delete'; table: TableName; rowId: string }
   | { opId: string; kind: 'profile'; patch: ProfilePatch }
 
@@ -79,4 +108,5 @@ export const emptySnapshot = (): Snapshot => ({
   exercises: {},
   workouts: {},
   sets: {},
+  runs: {},
 })

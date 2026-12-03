@@ -35,6 +35,7 @@ import { useIndex, useProfile } from '../../data/useIndex'
 import { useAuth } from '../../lib/auth'
 import { exportCsv } from '../../lib/csv'
 import { fmtInt, fmtKg, fmtMinSec, fmtVolume, parseDecimal } from '../../lib/format'
+import { fmtKmTotal } from '../../lib/running'
 import { haptic } from '../../lib/haptics'
 import { detachPush, disablePush, enablePush, getPushState, sendTestPush, type PushState } from '../../lib/push'
 import { supabase } from '../../lib/supabase'
@@ -78,6 +79,8 @@ export default function ProfilePage() {
   const bodyWeight = profile?.body_weight_kg ?? null
   const totalSets = index.workouts.reduce((s, w) => s + w.setCount, 0)
   const totalVolume = index.workouts.reduce((s, w) => s + w.volume, 0)
+  const runMeters = index.running.runs.reduce((s, r) => s + r.run.distance_m, 0)
+  const hasRuns = index.running.runs.length > 0
 
   const saveName = () => {
     const clean = name.trim().replace(/\s+/g, ' ')
@@ -99,12 +102,13 @@ export default function ProfilePage() {
   const doExport = async () => {
     setExporting(true)
     try {
-      if (totalSets === 0) {
-        toast.info('Noch nichts zu exportieren', 'Trag zuerst ein paar Sätze ein.')
+      if (totalSets === 0 && !hasRuns) {
+        toast.info('Noch nichts zu exportieren', 'Trag zuerst ein paar Sätze oder einen Lauf ein.')
         return
       }
       const result = await exportCsv(useData.getState().local)
-      if (result === 'downloaded') toast.success('Export erstellt', 'Die CSV-Datei liegt in deinen Downloads.')
+      if (result === 'downloaded')
+        toast.success('Export erstellt', totalSets && hasRuns ? 'Zwei CSV-Dateien (Sätze und Läufe) liegen in deinen Downloads.' : 'Die CSV-Datei liegt in deinen Downloads.')
     } finally {
       setExporting(false)
     }
@@ -147,9 +151,18 @@ export default function ProfilePage() {
       </motion.div>
 
       <div className="mt-3 grid grid-cols-3 gap-2">
-        <MiniStat label="Trainings" value={fmtInt(index.workouts.length)} />
-        <MiniStat label="Sätze" value={fmtInt(totalSets)} />
-        <MiniStat label="Bewegt" value={fmtVolume(totalVolume)} />
+        <MiniStat label="Trainings" value={fmtInt(index.activities.length)} />
+        {hasRuns ? (
+          <>
+            <MiniStat label="Bewegt" value={fmtVolume(totalVolume)} />
+            <MiniStat label="Gelaufen" value={fmtKmTotal(runMeters)} />
+          </>
+        ) : (
+          <>
+            <MiniStat label="Sätze" value={fmtInt(totalSets)} />
+            <MiniStat label="Bewegt" value={fmtVolume(totalVolume)} />
+          </>
+        )}
       </div>
       {profile?.created_at && (
         <p className="mt-2 px-1 text-[13px] text-fg-3">

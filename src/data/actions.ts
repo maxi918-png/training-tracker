@@ -1,6 +1,6 @@
 /** Fachliche Aktionen – alles, was die Oberfläche an Daten ändert, läuft hier durch. */
 import { todayISO } from '../lib/format'
-import type { Exercise, MuscleGroup, ProfilePatch, Workout, WorkoutSet } from '../lib/types'
+import type { Exercise, MuscleGroup, ProfilePatch, Run, Workout, WorkoutSet } from '../lib/types'
 import { uuid } from '../lib/uuid'
 import { enqueue, useData } from './store'
 
@@ -165,6 +165,28 @@ export function setExercisesHidden(ids: string[], hidden: boolean): boolean {
   }
   enqueue({ kind: 'profile', patch: { hidden_exercise_ids: [...current] } })
   return true
+}
+
+/* ---------- Läufe ---------- */
+
+export type RunInput = Pick<Run, 'date' | 'distance_m' | 'duration_s' | 'elevation_gain_m' | 'avg_heart_rate' | 'rpe' | 'kind' | 'notes'>
+
+/** Lauf anlegen (ohne id) oder ändern (mit id) */
+export function saveRun(input: RunInput, id?: string): Run {
+  const user_id = requireUser()
+  const current = id ? useData.getState().local.runs[id] : undefined
+  const row: Run = {
+    id: current?.id ?? uuid(),
+    user_id,
+    created_at: current?.created_at ?? nowISO(),
+    ...input,
+  }
+  enqueue({ kind: 'upsert', table: 'runs', row })
+  return row
+}
+
+export function deleteRun(id: string) {
+  enqueue({ kind: 'delete', table: 'runs', rowId: id })
 }
 
 /* ---------- Hilfen ---------- */

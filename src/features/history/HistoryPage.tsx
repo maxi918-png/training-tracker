@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'motion/react'
-import { CalendarPlus, ChevronLeft, ChevronRight, Dumbbell } from 'lucide-react'
+import { CalendarPlus, ChevronLeft, ChevronRight, Dumbbell, Footprints } from 'lucide-react'
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router'
 import {
@@ -15,16 +15,18 @@ import {
 } from 'date-fns'
 import { de } from 'date-fns/locale'
 import { Page } from '../../components/layout/Page'
-import { WorkoutCard } from '../../components/WorkoutCard'
+import { ActivityCard } from '../../components/ActivityCard'
 import { Button, IconButton } from '../../components/ui/Button'
 import { CardSkeleton, EmptyState } from '../../components/ui/Feedback'
 import { Segmented } from '../../components/ui/Segmented'
 import { Sheet } from '../../components/ui/Sheet'
 import { startWorkout } from '../../data/actions'
+import { openRunSheet } from '../../data/runSheet'
 import { useIndex, useReady } from '../../data/useIndex'
-import { weekKey, weekStart, type WorkoutSummary } from '../../lib/analytics'
+import { weekKey, weekStart, type Activity } from '../../lib/analytics'
 import { fmtLongDate, fmtVolume, plural, todayISO } from '../../lib/format'
 import { haptic } from '../../lib/haptics'
+import { fmtKmTotal } from '../../lib/running'
 import { cn } from '../../lib/cn'
 
 type View = 'list' | 'calendar'
@@ -85,11 +87,11 @@ export default function HistoryPage() {
           <CardSkeleton />
           <CardSkeleton />
         </div>
-      ) : index.workouts.length === 0 && view === 'list' ? (
+      ) : index.activities.length === 0 && view === 'list' ? (
         <EmptyState
           icon={<Dumbbell size={30} />}
           title="Noch kein Training"
-          text="Starte dein erstes – danach findest du hier jedes Training mit allen Sätzen."
+          text="Starte dein erstes Training oder trag einen Lauf ein – danach findest du hier alles mit allen Details."
           action={
             <Button size="lg" full onClick={() => navigate('/training')}>
               Zum Training
@@ -97,20 +99,34 @@ export default function HistoryPage() {
           }
         />
       ) : view === 'list' ? (
-        <WeekList workouts={index.workouts} />
+        <WeekList activities={index.activities} />
       ) : (
-        <CalendarView workouts={index.workouts} onBackfill={(d) => setBackfill(d)} />
+        <CalendarView activities={index.activities} onBackfill={(d) => setBackfill(d)} />
       )}
 
       <Sheet
         open={backfill !== null}
         onClose={() => setBackfill(null)}
         title="Training nachtragen"
-        description="Für welchen Tag möchtest du ein Training eintragen?"
+        description="Für welchen Tag – und was hast du gemacht?"
         footer={
-          <Button size="lg" full onClick={() => backfill && createFor(backfill)}>
-            Weiter
-          </Button>
+          <div className="grid grid-cols-2 gap-2.5">
+            <Button
+              size="lg"
+              variant="secondary"
+              icon={<Footprints size={19} />}
+              onClick={() => {
+                const d = backfill ?? todayISO()
+                setBackfill(null)
+                openRunSheet({ date: d })
+              }}
+            >
+              Lauf
+            </Button>
+            <Button size="lg" icon={<Dumbbell size={19} />} onClick={() => backfill && createFor(backfill)}>
+              Kraft
+            </Button>
+          </div>
         }
       >
         <input
@@ -126,17 +142,17 @@ export default function HistoryPage() {
   )
 }
 
-function WeekList({ workouts }: { workouts: WorkoutSummary[] }) {
+function WeekList({ activities }: { activities: Activity[] }) {
   const groups = useMemo(() => {
-    const map = new Map<string, WorkoutSummary[]>()
-    for (const w of workouts) {
-      const k = weekKey(w.workout.date)
+    const map = new Map<string, Activity[]>()
+    for (const a of activities) {
+      const k = weekKey(a.date)
       const list = map.get(k)
-      if (list) list.push(w)
-      else map.set(k, [w])
+      if (list) list.push(a)
+      else map.set(k, [a])
     }
     return [...map.entries()]
-  }, [workouts])
+  }, [activities])
 
   const [limit, setLimit] = useState(12)
 
@@ -145,7 +161,8 @@ function WeekList({ workouts }: { workouts: WorkoutSummary[] }) {
       {groups.slice(0, limit).map(([k, list]) => {
         const start = parseISO(k)
         const end = endOfWeek(start, { weekStartsOn: 1 })
-        const volume = list.reduce((s, w) => s + w.volume, 0)
+        const volume = list.reduce((s, a) => s + (a.type === 'workout' ? a.workout.volume : 0), 0)
+        const meters = list.reduce((s, a) => s + (a.type === 'run' ? a.run.run.distance_m : 0), 0)
         const thisWeek = k === format(weekStart(new Date()), 'yyyy-MM-dd')
         return (
           <section key={k}>
@@ -157,12 +174,14 @@ function WeekList({ workouts }: { workouts: WorkoutSummary[] }) {
                 </p>
               </div>
               <span className="shrink-0 text-[13px] font-medium text-fg-3">
-                {plural(list.length, 'Training', 'Trainings')} · {fmtVolume(volume)}
+                {plural(list.length, 'Training', 'Trainings')}
+                {volume > 0 && ` · ${fmtVolume(volume)}`}
+                {meters > 0 && ` · ${fmtKmTotal(meters)}`}
               </span>
             </div>
             <div className="flex flex-col gap-2.5">
-              {list.map((w) => (
-                <WorkoutCard key={w.workout.id} summary={w} />
+              {list.map((a) => (
+                <ActivityCard key={a.id} activity={a} />
               ))}
             </div>
           </section>
@@ -177,27 +196,27 @@ function WeekList({ workouts }: { workouts: WorkoutSummary[] }) {
   )
 }
 
-function CalendarView({ workouts, onBackfill }: { workouts: WorkoutSummary[]; onBackfill: (date: string) => void }) {
+function CalendarView({ activities, onBackfill }: { activities: Activity[]; onBackfill: (date: string) => void }) {
   const [month, setMonth] = useState(() => startOfMonth(new Date()))
   const [selected, setSelected] = useState<string>(todayISO())
   const [direction, setDirection] = useState(0)
 
   const byDate = useMemo(() => {
-    const map = new Map<string, WorkoutSummary[]>()
-    for (const w of workouts) {
-      const list = map.get(w.workout.date)
-      if (list) list.push(w)
-      else map.set(w.workout.date, [w])
+    const map = new Map<string, Activity[]>()
+    for (const a of activities) {
+      const list = map.get(a.date)
+      if (list) list.push(a)
+      else map.set(a.date, [a])
     }
     return map
-  }, [workouts])
+  }, [activities])
 
   const days = eachDayOfInterval({
     start: weekStart(startOfMonth(month)),
     end: endOfWeek(endOfMonth(month), { weekStartsOn: 1 }),
   })
 
-  const inMonth = workouts.filter((w) => isSameMonth(parseISO(w.workout.date), month)).length
+  const inMonth = activities.filter((a) => isSameMonth(parseISO(a.date), month)).length
   const selectedList = byDate.get(selected) ?? []
   const today = todayISO()
 
@@ -279,8 +298,8 @@ function CalendarView({ workouts, onBackfill }: { workouts: WorkoutSummary[]; on
         <p className="mb-2.5 px-1 text-[15px] font-bold">{fmtLongDate(selected)}</p>
         {selectedList.length ? (
           <div className="flex flex-col gap-2.5">
-            {selectedList.map((w) => (
-              <WorkoutCard key={w.workout.id} summary={w} />
+            {selectedList.map((a) => (
+              <ActivityCard key={a.id} activity={a} />
             ))}
           </div>
         ) : (

@@ -1,4 +1,5 @@
 import { addWeeks, differenceInMinutes, format, isAfter, parseISO, startOfWeek, subHours } from 'date-fns'
+import { analyzeRuns, type RunAnalysis, type RunSummary } from './running'
 import type { Exercise, MuscleGroup, Snapshot, Workout, WorkoutSet } from './types'
 
 /* ------------------------------------------------------------------ */
@@ -115,7 +116,16 @@ export interface DataIndex {
   bodyWeight: number
   /** in der Übungsauswahl ausgeblendete Übungen */
   hidden: Set<string>
+  /** Läufe mit Distanzklassen, bereinigter Pace und Trends */
+  running: RunAnalysis
+  /** Krafttrainings (mit mindestens einem Satz) und Läufe, neueste zuerst */
+  activities: Activity[]
 }
+
+/** Ein Eintrag im Trainingsverlauf – Krafttraining oder Lauf */
+export type Activity =
+  | { type: 'workout'; id: string; date: string; sortKey: string; workout: WorkoutSummary }
+  | { type: 'run'; id: string; date: string; sortKey: string; run: RunSummary }
 
 /* ------------------------------------------------------------------ */
 /*  Hilfsfunktionen                                                    */
@@ -174,7 +184,7 @@ function titleFor(groups: MuscleGroup[]): string {
 /*  Index aufbauen                                                     */
 /* ------------------------------------------------------------------ */
 
-export function buildIndex(snap: Snapshot, now = new Date()): DataIndex {
+export function buildIndex(snap: Snapshot, now = new Date(), running?: RunAnalysis): DataIndex {
   const exercises = Object.values(snap.exercises).sort((a, b) => collator.compare(a.name, b.name))
   const bodyWeight = snap.profile?.body_weight_kg ?? 0
   const hidden = new Set(snap.profile?.hidden_exercise_ids ?? [])
@@ -379,6 +389,18 @@ export function buildIndex(snap: Snapshot, now = new Date()): DataIndex {
 
   prEvents.sort((a, b) => b.sortKey.localeCompare(a.sortKey))
 
+  const runAnalysis = running ?? analyzeRuns(Object.values(snap.runs ?? {}))
+  const activities: Activity[] = [
+    ...workouts.map((w) => ({
+      type: 'workout' as const,
+      id: w.workout.id,
+      date: w.workout.date,
+      sortKey: workoutSortKey(w.workout),
+      workout: w,
+    })),
+    ...runAnalysis.runs.map((r) => ({ type: 'run' as const, id: r.run.id, date: r.run.date, sortKey: r.sortKey, run: r })),
+  ].sort((a, b) => b.sortKey.localeCompare(a.sortKey))
+
   return {
     workouts,
     workoutById,
@@ -390,6 +412,8 @@ export function buildIndex(snap: Snapshot, now = new Date()): DataIndex {
     activeWorkout,
     bodyWeight,
     hidden,
+    running: runAnalysis,
+    activities,
   }
 }
 
@@ -400,21 +424,21 @@ export function buildIndex(snap: Snapshot, now = new Date()): DataIndex {
 export const weekStart = (d: Date) => startOfWeek(d, { weekStartsOn: 1 })
 export const weekKey = (isoDate: string) => format(weekStart(parseISO(isoDate)), 'yyyy-MM-dd')
 
-/** Anzahl der Trainings pro Woche (ältere Woche zuerst) */
-export function weeklyCounts(workouts: WorkoutSummary[], weeks: number, now = new Date()) {
-  const counts = new Map<string, { count: number; volume: number }>()
-  for (const w of workouts) {
-    const k = weekKey(w.workout.date)
-    const c = counts.get(k) ?? { count: 0, volume: 0 }
+/** Anzahl (und optional Summe einer Größe) pro Woche, ältere Woche zuerst */
+export function weeklyCounts<T extends { date: string }>(items: T[], weeks: number, now = new Date(), value?: (item: T) => number) {
+  const counts = new Map<string, { count: number; value: number }>()
+  for (const item of items) {
+    const k = weekKey(item.date)
+    const c = counts.get(k) ?? { count: 0, value: 0 }
     c.count++
-    c.volume += w.volume
+    c.value += value ? value(item) : 0
     counts.set(k, c)
   }
   const current = weekStart(now)
-  const result: { weekStart: string; count: number; volume: number }[] = []
+  const result: { weekStart: string; count: number; value: number }[] = []
   for (let i = weeks - 1; i >= 0; i--) {
     const k = format(addWeeks(current, -i), 'yyyy-MM-dd')
-    result.push({ weekStart: k, ...(counts.get(k) ?? { count: 0, volume: 0 }) })
+    result.push({ weekStart: k, ...(counts.get(k) ?? { count: 0, value: 0 }) })
   }
   return result
 }
@@ -423,8 +447,8 @@ export function weeklyCounts(workouts: WorkoutSummary[], weeks: number, now = ne
  * Serie in Wochen: aufeinanderfolgende Wochen mit mindestens einem Training.
  * Die laufende Woche zählt mit, bricht die Serie aber nicht, solange sie noch leer ist.
  */
-export function streakWeeks(workouts: WorkoutSummary[], now = new Date()): number {
-  const weeks = new Set(workouts.map((w) => weekKey(w.workout.date)))
+export function streakWeeks(items: { date: string }[], now = new Date()): number {
+  const weeks = new Set(items.map((w) => weekKey(w.date)))
   let cursor = weekStart(now)
   let streak = 0
   if (!weeks.has(format(cursor, 'yyyy-MM-dd'))) cursor = addWeeks(cursor, -1)
@@ -435,7 +459,7 @@ export function streakWeeks(workouts: WorkoutSummary[], now = new Date()): numbe
   return streak
 }
 
-export function workoutsThisWeek(workouts: WorkoutSummary[], now = new Date()) {
+export function thisWeek<T extends { date: string }>(items: T[], now = new Date()): T[] {
   const k = format(weekStart(now), 'yyyy-MM-dd')
-  return workouts.filter((w) => weekKey(w.workout.date) === k)
+  return items.filter((w) => weekKey(w.date) === k)
 }

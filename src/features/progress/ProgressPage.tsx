@@ -1,7 +1,7 @@
 import { motion } from 'motion/react'
-import { ChartLine, ChevronRight, Search, X } from 'lucide-react'
+import { ChartLine, ChevronRight, Dumbbell, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
-import { Link } from 'react-router'
+import { Link, useLocation } from 'react-router'
 import { differenceInCalendarWeeks, format, parseISO } from 'date-fns'
 import { de } from 'date-fns/locale'
 import { Page } from '../../components/layout/Page'
@@ -13,6 +13,18 @@ import { fmtE1RM, fmtInt, fmtNum, fmtRelativeDay, fmtVolume, plural } from '../.
 import { MUSCLE_GROUPS } from '../../lib/types'
 import { matchesQuery } from '../workout/helpers'
 import { BarsChart, HBarList, RANGE_OPTIONS, rangeStart, Sparkline, type Range } from './charts'
+import { RunProgress } from './RunProgress'
+
+type View = 'strength' | 'run'
+
+function loadView(): View | null {
+  try {
+    const v = localStorage.getItem('satzbuch-progress-view')
+    return v === 'run' || v === 'strength' ? v : null
+  } catch {
+    return null
+  }
+}
 
 export function useRange(key: string): [Range, (r: Range) => void] {
   const [range, setRange] = useState<Range>(() => {
@@ -42,6 +54,19 @@ export default function ProgressPage() {
   const [range, setRange] = useRange('satzbuch-range')
   const [groupMetric, setGroupMetric] = useState<'volume' | 'sets'>('volume')
   const [query, setQuery] = useState('')
+  // Von außen (z. B. Rekordkarte auf der Startseite) direkt zu einer Distanzklasse springen
+  const nav = useLocation().state as { view?: View; cls?: string } | null
+  const [view, setViewState] = useState<View>(
+    () => nav?.view ?? loadView() ?? (index.workouts.length === 0 && index.running.runs.length > 0 ? 'run' : 'strength'),
+  )
+  const setView = (v: View) => {
+    setViewState(v)
+    try {
+      localStorage.setItem('satzbuch-progress-view', v)
+    } catch {
+      /* egal */
+    }
+  }
 
   const since = rangeStart(range)
   const inRange = useMemo(
@@ -49,24 +74,35 @@ export default function ProgressPage() {
     [index.workouts, since],
   )
 
-  const weeks = useMemo(() => {
+  // Trainings pro Woche zählt alles – Krafttraining und Läufe (wie Wochenziel und Serie)
+  const activitiesInRange = useMemo(
+    () => index.activities.filter((a) => !since || parseISO(a.date) >= since),
+    [index.activities, since],
+  )
+  const runsInRange = activitiesInRange.filter((a) => a.type === 'run').length
+
+  const weekCount = useMemo(() => {
     const now = new Date()
     let n: number
     if (range === 'all') {
-      const first = index.workouts[index.workouts.length - 1]
-      n = first ? differenceInCalendarWeeks(now, parseISO(first.workout.date), { weekStartsOn: 1 }) + 1 : 8
+      const first = index.activities[index.activities.length - 1]
+      n = first ? differenceInCalendarWeeks(now, parseISO(first.date), { weekStartsOn: 1 }) + 1 : 8
     } else {
       n = differenceInCalendarWeeks(now, since!, { weekStartsOn: 1 }) + 1
     }
-    n = Math.min(Math.max(n, 4), 104)
+    return Math.min(Math.max(n, 4), 104)
+  }, [index.activities, range, since])
+
+  const weeks = useMemo(() => {
+    const now = new Date()
     const current = format(weekStart(now), 'yyyy-MM-dd')
-    return weeklyCounts(index.workouts, n, now).map((w) => ({
+    return weeklyCounts(index.activities, weekCount, now).map((w) => ({
       key: w.weekStart,
       label: format(parseISO(w.weekStart), 'd.M.'),
       value: w.count,
       highlight: w.weekStart === current,
     }))
-  }, [index.workouts, range, since])
+  }, [index.activities, weekCount])
 
   const groups = useMemo(() => {
     const vol = new Map<string, number>()
@@ -108,7 +144,7 @@ export default function ProgressPage() {
     [index, query, since],
   )
 
-  const avg = inRange.length && weeks.length ? inRange.length / weeks.length : 0
+  const avg = activitiesInRange.length && weeks.length ? activitiesInRange.length / weeks.length : 0
 
   return (
     <Page title="Fortschritt">
@@ -117,11 +153,11 @@ export default function ProgressPage() {
           <CardSkeleton lines={4} />
           <CardSkeleton lines={3} />
         </div>
-      ) : index.workouts.length === 0 ? (
+      ) : index.activities.length === 0 ? (
         <EmptyState
           icon={<ChartLine size={30} />}
           title="Noch keine Daten"
-          text="Nach deinen ersten Trainings siehst du hier, wie du stärker wirst – pro Übung und insgesamt."
+          text="Nach deinen ersten Trainings und Läufen siehst du hier, wie du stärker und schneller wirst."
         />
       ) : (
         <>
@@ -132,7 +168,9 @@ export default function ProgressPage() {
               <div>
                 <h2 className="text-[17px] font-bold tracking-tight">Trainings pro Woche</h2>
                 <p className="text-[14px] text-fg-2">
-                  {plural(inRange.length, 'Training', 'Trainings')} · Ø {fmtNum(Math.round(avg * 10) / 10)} pro Woche
+                  {plural(activitiesInRange.length, 'Training', 'Trainings')}
+                  {runsInRange > 0 && ` (davon ${plural(runsInRange, 'Lauf', 'Läufe')})`} · Ø {fmtNum(Math.round(avg * 10) / 10)} pro
+                  Woche
                 </p>
                 {profile?.weekly_goal && (
                   <p className="mt-1 flex items-center gap-1.5 text-[12px] text-fg-3">
@@ -153,6 +191,27 @@ export default function ProgressPage() {
             </div>
           </motion.section>
 
+          <Segmented
+            ariaLabel="Bereich"
+            className="mt-6"
+            options={[
+              { value: 'strength', label: 'Kraft' },
+              { value: 'run', label: 'Laufen' },
+            ]}
+            value={view}
+            onChange={setView}
+          />
+
+          {view === 'run' ? (
+            <RunProgress since={since} weeks={weekCount} initialClass={nav?.cls} />
+          ) : index.workouts.length === 0 ? (
+            <EmptyState
+              icon={<Dumbbell size={30} />}
+              title="Noch kein Krafttraining"
+              text="Sobald du Sätze einträgst, siehst du hier Volumen pro Muskelgruppe und den Verlauf jeder Übung."
+            />
+          ) : (
+          <>
           <section className="card mt-3 p-5">
             <div className="mb-4 flex items-center justify-between gap-3">
               <h2 className="text-[17px] font-bold tracking-tight">Muskelgruppen</h2>
@@ -174,7 +233,11 @@ export default function ProgressPage() {
               <p className="py-4 text-center text-[15px] text-fg-2">In diesem Zeitraum noch kein Training.</p>
             )}
             {groupMetric === 'volume' && (
-              <p className="mt-4 text-[12px] text-fg-3">Volumen = Gewicht × Wiederholungen. Körpergewichtsübungen ohne Zusatzgewicht zählen hier nicht mit.</p>
+              <p className="mt-4 text-[12px] text-fg-3">
+                {index.bodyWeight > 0
+                  ? 'Volumen = Gewicht × Wiederholungen. Bei Körpergewichtsübungen zählt dein Körpergewicht mit.'
+                  : 'Volumen = Gewicht × Wiederholungen. Körpergewichtsübungen zählen nur mit Zusatzgewicht – oder trag im Profil dein Körpergewicht ein.'}
+              </p>
             )}
           </section>
 
@@ -222,6 +285,8 @@ export default function ProgressPage() {
             ))}
             {exercises.length === 0 && <p className="p-5 text-center text-[15px] text-fg-2">Keine passende Übung.</p>}
           </div>
+          </>
+          )}
         </>
       )}
     </Page>

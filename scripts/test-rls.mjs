@@ -170,6 +170,26 @@ check('B: Verteiler-Funktion nicht aufrufbar', Boolean((await B.c.rpc('dispatch_
 check('Erfundener Token liefert keine Geräte', ((await anon.rpc('claim_rest_push', { p_token: randomUUID() })).data ?? []).length === 0)
 check('A: Pause abbrechen klappt', !(await A.c.rpc('cancel_rest_push')).error)
 
+// ---------- Läufe (Update 12/2026) ----------
+console.log('\nLäufe')
+const runA = { id: randomUUID(), user_id: A.id, date: '2025-11-02', distance_m: 10200, duration_s: 3133, elevation_gain_m: 85, kind: 'easy', notes: 'A privat' }
+check('A: Lauf anlegen klappt', !(await A.c.from('runs').insert(runA)).error)
+check('A: Upsert (Offline-Wiederholung) ist idempotent', !(await A.c.from('runs').upsert(runA, { onConflict: 'id' })).error)
+check('B sieht A’s Lauf nicht', ((await B.c.from('runs').select('*').eq('id', runA.id)).data ?? []).length === 0)
+check('Anonym sieht keine Läufe', denied(await anon.from('runs').select('*')))
+check('B: A’s Lauf ändern wirkt nicht', denied(await B.c.from('runs').update({ duration_s: 9999 }).eq('id', runA.id).select()))
+check('B: A’s Lauf löschen wirkt nicht', denied(await B.c.from('runs').delete().eq('id', runA.id).select()))
+check('B: Lauf im Namen von A anlegen scheitert', Boolean((await B.c.from('runs').insert({ ...runA, id: randomUUID() })).error))
+check('B: A’s Lauf per Upsert überschreiben scheitert', Boolean((await B.c.from('runs').upsert({ ...runA, user_id: B.id, notes: 'gekapert' }, { onConflict: 'id' })).error))
+const runB = { ...runA, id: randomUUID(), user_id: B.id, notes: null }
+check('B: eigenen Lauf anlegen klappt', !(await B.c.from('runs').insert(runB)).error)
+check('B: eigenen Lauf A zuschieben scheitert', Boolean((await B.c.from('runs').update({ user_id: A.id }).eq('id', runB.id)).error))
+check('Unmögliche Pace abgelehnt (10 km in 5 min)', Boolean((await A.c.from('runs').insert({ ...runA, id: randomUUID(), duration_s: 300 })).error))
+check('Unbekannte Lauf-Art abgelehnt', Boolean((await A.c.from('runs').insert({ ...runA, id: randomUUID(), kind: 'radfahren' })).error))
+const ar = (await A.c.from('runs').select('*').eq('id', runA.id)).data?.[0]
+check('A’s Lauf ist unverändert', ar?.duration_s === 3133 && ar?.notes === 'A privat' && ar?.user_id === A.id)
+check('A: eigenen Lauf löschen klappt', !(await A.c.from('runs').delete().eq('id', runA.id)).error)
+
 // ---------- Integrität ----------
 console.log('\nIntegrität')
 check('Benutzte Übung kann nicht gelöscht werden', Boolean((await A.c.from('exercises').delete().eq('id', exA.id)).error) || (await A.c.from('exercises').select('id').eq('id', exA.id)).data?.length === 1)

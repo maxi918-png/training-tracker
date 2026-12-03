@@ -17,7 +17,7 @@ import { supabase } from '../lib/supabase'
 import { uuid } from '../lib/uuid'
 import { toast } from '../lib/toast'
 import { emptySnapshot } from '../lib/types'
-import type { Exercise, NewOp, Op, Profile, Snapshot, TableName, Workout, WorkoutSet } from '../lib/types'
+import type { Exercise, NewOp, Op, Profile, Run, Snapshot, TableName, Workout, WorkoutSet } from '../lib/types'
 
 export type SyncStatus = 'idle' | 'syncing' | 'offline' | 'error'
 
@@ -65,11 +65,13 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
   if (op.kind === 'upsert') {
     if (op.table === 'exercises') return { ...s, exercises: { ...s.exercises, [op.row.id]: op.row } }
     if (op.table === 'workouts') return { ...s, workouts: { ...s.workouts, [op.row.id]: op.row } }
+    if (op.table === 'runs') return { ...s, runs: { ...s.runs, [op.row.id]: op.row } }
     return { ...s, sets: { ...s.sets, [op.row.id]: op.row } }
   }
   if (op.kind === 'delete') {
     if (op.table === 'exercises') return { ...s, exercises: without(s.exercises, op.rowId) }
     if (op.table === 'workout_sets') return { ...s, sets: without(s.sets, op.rowId) }
+    if (op.table === 'runs') return { ...s, runs: without(s.runs, op.rowId) }
     // Training löschen entfernt (wie ON DELETE CASCADE) auch seine Sätze
     const sets: Record<string, WorkoutSet> = {}
     for (const [id, st] of Object.entries(s.sets)) if (st.workout_id !== op.rowId) sets[id] = st
@@ -78,7 +80,12 @@ export function applyOp(s: Snapshot, op: Op): Snapshot {
   return s.profile ? { ...s, profile: { ...s.profile, ...op.patch } } : s
 }
 
-export const replay = (base: Snapshot, ops: Op[]) => ops.reduce(applyOp, base)
+export const replay = (base: Snapshot, ops: Op[]) => ops.reduce(applyOp, withDefaults(base))
+
+/** Zwischenspeicher älterer App-Versionen kennen manche Bereiche (z. B. Läufe) noch nicht */
+export function withDefaults(snap: Snapshot): Snapshot {
+  return snap.runs ? snap : { ...emptySnapshot(), ...snap, runs: {} }
+}
 
 /* ------------------------------------------------------------------ */
 /*  Persistenz im Gerät                                                */
@@ -148,9 +155,10 @@ export async function startSession(userId: string) {
   }
   if (get().userId !== userId) return
   if (cached?.v === 1) {
+    const server = withDefaults(cached.server)
     set({
-      server: cached.server,
-      local: replay(cached.server, outbox),
+      server,
+      local: replay(server, outbox),
       outbox,
       ready: true,
       fetchedAt: cached.fetchedAt,
@@ -217,7 +225,9 @@ export function enqueue(input: NewOp) {
           ? op.rowId in s.server.workouts
           : op.table === 'workout_sets'
             ? op.rowId in s.server.sets
-            : op.rowId in s.server.exercises
+            : op.table === 'runs'
+              ? op.rowId in s.server.runs
+              : op.rowId in s.server.exercises
       // Wurde der Datensatz nie hochgeladen, reicht es, ihn lokal zu verwerfen
       if (!onServer && !(inflight && touches(inflight))) push = false
     }
@@ -365,7 +375,7 @@ export async function refresh(): Promise<void> {
   refreshing = true
   const confirmedBefore = confirmedCount
   try {
-    const [profile, exercises, workouts, sets] = await Promise.all([
+    const [profile, exercises, workouts, sets, runs] = await Promise.all([
       supabase
         .from('profiles')
         .select('id,display_name,weekly_goal,created_at,rest_seconds,body_weight_kg,hidden_exercise_ids')
@@ -377,6 +387,10 @@ export async function refresh(): Promise<void> {
         'workout_sets',
         'id,workout_id,user_id,exercise_id,set_number,weight_kg,reps,rpe,created_at',
       ),
+      fetchAll<Run>(
+        'runs',
+        'id,user_id,date,distance_m,duration_s,elevation_gain_m,avg_heart_rate,rpe,kind,notes,created_at',
+      ),
     ])
     if (get().userId !== uid) return
 
@@ -385,9 +399,10 @@ export async function refresh(): Promise<void> {
       exercises.ok ? null : exercises,
       workouts.ok ? null : workouts,
       sets.ok ? null : sets,
+      runs.ok ? null : runs,
     ].find(Boolean)
 
-    if (failed || !exercises.ok || !workouts.ok || !sets.ok) {
+    if (failed || !exercises.ok || !workouts.ok || !sets.ok || !runs.ok) {
       const retry = failed ? classify(failed.error, failed.status) === 'retry' : true
       set((s) => ({
         status: retry ? 'offline' : 'error',
@@ -411,6 +426,16 @@ export async function refresh(): Promise<void> {
           ...r,
           weight_kg: Number(r.weight_kg),
           reps: Number(r.reps),
+          rpe: r.rpe == null ? null : Number(r.rpe),
+        })),
+      ),
+      runs: byId(
+        runs.data.map((r) => ({
+          ...r,
+          distance_m: Number(r.distance_m),
+          duration_s: Number(r.duration_s),
+          elevation_gain_m: r.elevation_gain_m == null ? null : Number(r.elevation_gain_m),
+          avg_heart_rate: r.avg_heart_rate == null ? null : Number(r.avg_heart_rate),
           rpe: r.rpe == null ? null : Number(r.rpe),
         })),
       ),
