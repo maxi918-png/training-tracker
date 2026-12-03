@@ -238,6 +238,7 @@ Die Datei öffnet sich direkt in Excel oder Numbers (Semikolon-getrennt, deutsch
 | Update | Inhalt |
 |---|---|
 | [`2026-12-02-pause-koerpergewicht-push.sql`](supabase/updates/2026-12-02-pause-koerpergewicht-push.sql) | Pausenzeit und Körpergewicht im Profil, ausgeblendete Übungen, Push-Mitteilungen (danach Schritt 8) |
+| [`2026-12-03-laufen.sql`](supabase/updates/2026-12-03-laufen.sql) | Läufe eintragen (Tabelle `runs` mit RLS) |
 
 Bei einer **neuen** Installation reicht `schema.sql` – dort ist alles enthalten.
 
@@ -261,7 +262,7 @@ Schema in die lokale Datenbank einspielen:
 docker exec -i supabase_db_training_tracker psql -U postgres -d postgres < supabase/schema.sql
 ```
 
-Optional Demo-Daten (Login steht im Skript):
+Optional Demo-Daten mit Krafttraining und Läufen (Login steht im Skript; `--laeufe` legt nur die Läufe neu an):
 
 ```bash
 node scripts/seed-dev.mjs
@@ -283,7 +284,7 @@ npm test
 npm run test:rls
 ```
 
-`npm run test:rls` meldet zwei Testnutzer an und versucht als Nutzer B auf jedem Weg, an die Daten von Nutzer A zu kommen (61 Prüfungen). Das Skript läuft absichtlich nur gegen die lokale Datenbank.
+`npm run test:rls` meldet zwei Testnutzer an und versucht als Nutzer B auf jedem Weg, an die Daten von Nutzer A zu kommen (75 Prüfungen). Das Skript läuft absichtlich nur gegen die lokale Datenbank.
 
 Push-Mitteilungen lokal testen – erst die Funktion starten (läuft weiter, eigenes Terminal):
 

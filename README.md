@@ -1,6 +1,6 @@
 # Satzbuch
 
-Krafttraining-Tracker als Web-App fürs iPhone („Zum Home-Bildschirm“): Sätze mit Gewicht und Wiederholungen eintragen, Rekorde feiern und den Fortschritt in Diagrammen sehen. Mehrere Nutzer, jeder sieht nur seine eigenen Daten.
+Krafttraining- und Lauf-Tracker als Web-App fürs iPhone („Zum Home-Bildschirm“): Sätze mit Gewicht und Wiederholungen eintragen, Läufe nachtragen, Rekorde feiern und den Fortschritt in Diagrammen sehen – beim Laufen als bereinigte Pace je Distanzklasse. Mehrere Nutzer, jeder sieht nur seine eigenen Daten.
 
 **Einrichtung:** siehe [SETUP.md](SETUP.md).
 
@@ -25,7 +25,8 @@ scripts/seed-dev.mjs       Demo-Daten für die lokale Entwicklung
 src/data/store.ts          lokaler Datenspeicher mit Offline-Warteschlange
 src/data/actions.ts        alle Datenänderungen der App
 src/lib/analytics.ts       e1RM, Rekorde, Wochenstatistik, Serie
-src/features/*             Seiten: Start, Training, Verlauf, Fortschritt, Profil, Login
+src/lib/running.ts         Laufen: Distanzklassen, bereinigte Pace, Kalman-Trend
+src/features/*             Seiten: Start, Training, Verlauf, Fortschritt, Profil, Login, Lauf-Fenster
 src/components/*           UI-Bausteine und Layout
 ```
 
@@ -44,3 +45,9 @@ Die App lädt den eigenen Datenbestand einmal und hält ihn im Gerät (IndexedDB
 | `npm run test:push` | Push-Mitteilungen Ende-zu-Ende gegen die lokale Supabase |
 | `npm run vapid` | Neue Schlüssel für Push-Mitteilungen erzeugen |
 | `npm run icons` | Icons und Startbildschirme neu erzeugen |
+
+## Laufen: Skala und Modell in Kürze
+
+- **Distanzklassen** auf einem logarithmischen Raster (Faktor ≈ √2): 3 · 5 · 7 · 10 · 15 · 21,1 · 30 · 42,2 km. Die Grenzen liegen *zwischen* den Standardstrecken, damit GPS-Schwankungen einen 10er nicht in eine andere Klasse schieben.
+- **Bereinigte Pace:** ln(Pace) = Form(t) + β·ln(Strecke/10 km) + γ·Höhenmeter/Strecke + δ·Art. β (Riegel-Exponent − 1), γ (Höhenmeter-Kosten) und δ (Tempo/Wettkampf) starten mit Literaturwerten und werden pro Person gelernt.
+- **Trend:** Zustandsraummodell mit Kalman-Filter und Rauch-Tung-Striebel-Glättung, Rauschgrößen per Maximum-a-posteriori, Ausreißer per Huber-Gewichtung gedämpft; je Klasse ein eigener Glätter mit Start aus der Gesamtform (Partial Pooling). Getestet mit künstlichen Daten bekannter Wahrheit (`src/lib/running.test.ts`).
