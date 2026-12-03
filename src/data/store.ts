@@ -339,6 +339,17 @@ async function fetchAll<T>(table: string, columns: string): Promise<FetchResult<
   }
 }
 
+/** Zahlen aus Postgres (numeric) kommen je nach Treiber als Text – vereinheitlichen */
+function normalizeProfile(p: Profile | null): Profile | null {
+  if (!p) return null
+  return {
+    ...p,
+    rest_seconds: p.rest_seconds == null ? undefined : Number(p.rest_seconds),
+    body_weight_kg: p.body_weight_kg == null ? null : Number(p.body_weight_kg),
+    hidden_exercise_ids: Array.isArray(p.hidden_exercise_ids) ? p.hidden_exercise_ids : [],
+  }
+}
+
 const byId = <T extends { id: string }>(rows: T[]) => {
   const rec: Record<string, T> = {}
   for (const r of rows) rec[r.id] = r
@@ -355,7 +366,11 @@ export async function refresh(): Promise<void> {
   const confirmedBefore = confirmedCount
   try {
     const [profile, exercises, workouts, sets] = await Promise.all([
-      supabase.from('profiles').select('id,display_name,weekly_goal,created_at').eq('id', uid).maybeSingle(),
+      supabase
+        .from('profiles')
+        .select('id,display_name,weekly_goal,created_at,rest_seconds,body_weight_kg,hidden_exercise_ids')
+        .eq('id', uid)
+        .maybeSingle(),
       fetchAll<Exercise>('exercises', 'id,name,muscle_group,is_bodyweight,owner_id,created_at'),
       fetchAll<Workout>('workouts', 'id,user_id,date,notes,started_at,finished_at,created_at'),
       fetchAll<WorkoutSet>(
@@ -388,7 +403,7 @@ export async function refresh(): Promise<void> {
     }
 
     const server: Snapshot = {
-      profile: (profile.data as Profile | null) ?? null,
+      profile: normalizeProfile(profile.data as Profile | null),
       exercises: byId(exercises.data),
       workouts: byId(workouts.data),
       sets: byId(

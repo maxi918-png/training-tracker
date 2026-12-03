@@ -43,6 +43,8 @@ export default defineConfig({
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,
+        // Push-Mitteilungen am Pausenende (public/push-sw.js)
+        importScripts: ['push-sw.js'],
         // Supabase-Anfragen gehen an eine andere Domain und werden nie gecacht –
         // die Offline-Logik für Daten steckt in src/data/store.ts.
       },

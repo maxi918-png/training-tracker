@@ -129,3 +129,46 @@ describe('Zahleneingabe', () => {
     expect(Number.isNaN(parseDecimal('abc'))).toBe(true)
   })
 })
+
+describe('Körpergewicht und ausgeblendete Übungen', () => {
+  const w = workout('wbw', '2025-04-01')
+  const sets = [set('wbw', pullup.id, 1, 0, 10), set('wbw', pullup.id, 2, 10, 5), set('wbw', bench.id, 1, 100, 5)]
+  const profile = { id: U, display_name: 'Test', weekly_goal: 3, created_at: '2025-01-01T00:00:00Z' }
+
+  it('ohne Körpergewicht zählt bei Klimmzügen nur das Zusatzgewicht', () => {
+    const index = buildIndex(snapshot([w], sets))
+    expect(index.bodyWeight).toBe(0)
+    // 0×10 + 10×5 + 100×5
+    expect(index.workoutById.get('wbw')!.volume).toBe(550)
+  })
+
+  it('mit Körpergewicht zählt es bei Körpergewichtsübungen dazu – sonst nicht', () => {
+    const snap = { ...snapshot([w], sets), profile: { ...profile, body_weight_kg: 80 } }
+    const index = buildIndex(snap)
+    // (80+0)×10 + (80+10)×5 + 100×5
+    expect(index.workoutById.get('wbw')!.volume).toBe(800 + 450 + 500)
+    expect(index.histories.get(pullup.id)!.sessions[0].volume).toBe(1250)
+    expect(index.histories.get(bench.id)!.sessions[0].volume).toBe(500)
+    // Rekorde/Gewichte bleiben beim Zusatzgewicht
+    expect(index.histories.get(pullup.id)!.best.weight?.value).toBe(10)
+  })
+
+  it('CSV rechnet das Volumen genauso', () => {
+    const snap = { ...snapshot([w], sets), profile: { ...profile, body_weight_kg: 80 } }
+    const rows = buildCsv(snap).split('\r\n').slice(1)
+    const volumes = rows.map((r) => r.split(';')[8]).sort()
+    expect(volumes).toEqual(['450', '500', '800'])
+  })
+
+  it('liefert ausgeblendete Übungen als Menge, alte Profile ohne Feld gehen auch', () => {
+    expect(buildIndex({ ...snapshot([w], sets), profile: { ...profile, hidden_exercise_ids: [bench.id] } }).hidden.has(bench.id)).toBe(true)
+    expect(buildIndex({ ...snapshot([w], sets), profile }).hidden.size).toBe(0)
+  })
+
+  it('Profil-Änderungen aus der Warteschlange werden lokal angewendet', () => {
+    const base = { ...snapshot([w], sets), profile }
+    const next = applyOp(base, { opId: 'p1', kind: 'profile', patch: { rest_seconds: 150, hidden_exercise_ids: [pullup.id] } })
+    expect(next.profile?.rest_seconds).toBe(150)
+    expect(buildIndex(next).hidden.has(pullup.id)).toBe(true)
+  })
+})

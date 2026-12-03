@@ -38,9 +38,18 @@ export default function ExerciseProgressPage() {
   const exercise = useData((s) => (exerciseId ? s.local.exercises[exerciseId] : undefined))
   const history = exerciseId ? index.histories.get(exerciseId) : undefined
   const bodyweightOnly = Boolean(exercise?.is_bodyweight && (history?.best.weight?.value ?? 0) === 0)
+  // Mit eingetragenem Körpergewicht ergibt das Volumen auch ohne Zusatzgewicht Sinn
+  const showVolume = !bodyweightOnly || index.bodyWeight > 0
 
   const [range, setRange] = useRange('satzbuch-range-exercise')
-  const [metric, setMetric] = useState<Metric>(bodyweightOnly ? 'reps' : 'weight')
+  const [metricChoice, setMetric] = useState<Metric>(bodyweightOnly ? 'reps' : 'weight')
+  const allowedMetrics: Metric[] = [
+    ...(bodyweightOnly ? [] : (['weight', 'e1rm'] as Metric[])),
+    ...(exercise?.is_bodyweight ? (['reps'] as Metric[]) : []),
+    ...(showVolume ? (['volume'] as Metric[]) : []),
+  ]
+  // Falls die gewählte Kennzahl wegfällt (z. B. Körpergewicht entfernt): erste verfügbare nehmen
+  const metric = allowedMetrics.includes(metricChoice) ? metricChoice : (allowedMetrics[0] ?? 'reps')
   const [volumeMode, setVolumeMode] = useState<'session' | 'week'>('session')
   const [selected, setSelected] = useState<string | null>(null)
 
@@ -115,7 +124,7 @@ export default function ExerciseProgressPage() {
   const metricOptions: { value: Metric; label: string }[] = [
     ...(bodyweightOnly ? [] : [{ value: 'weight' as Metric, label: 'Gewicht' }, { value: 'e1rm' as Metric, label: '1RM' }]),
     ...(exercise.is_bodyweight ? [{ value: 'reps' as Metric, label: 'Wdh.' }] : []),
-    ...(bodyweightOnly ? [] : [{ value: 'volume' as Metric, label: 'Volumen' }]),
+    ...(showVolume ? [{ value: 'volume' as Metric, label: 'Volumen' }] : []),
   ]
 
   return (
@@ -146,7 +155,7 @@ export default function ExerciseProgressPage() {
             to={`/verlauf/${history.best.reps.workoutId}`}
           />
         )}
-        {history.best.volume && !bodyweightOnly && (
+        {history.best.volume && showVolume && (
           <RecordTile
             label="Max. Volumen"
             value={fmtVolume(history.best.volume.value)}

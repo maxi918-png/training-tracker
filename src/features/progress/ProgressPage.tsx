@@ -8,7 +8,7 @@ import { Page } from '../../components/layout/Page'
 import { CardSkeleton, EmptyState } from '../../components/ui/Feedback'
 import { ChipRow, Segmented } from '../../components/ui/Segmented'
 import { useIndex, useProfile, useReady } from '../../data/useIndex'
-import { setVolume, weekStart, weeklyCounts } from '../../lib/analytics'
+import { extraLoad, setVolume, weekStart, weeklyCounts } from '../../lib/analytics'
 import { fmtE1RM, fmtInt, fmtNum, fmtRelativeDay, fmtVolume, plural } from '../../lib/format'
 import { MUSCLE_GROUPS } from '../../lib/types'
 import { matchesQuery } from '../workout/helpers'
@@ -73,9 +73,11 @@ export default function ProgressPage() {
     const sets = new Map<string, number>()
     for (const w of inRange) {
       for (const b of w.blocks) {
-        const g = index.histories.get(b.exerciseId)?.exercise.muscle_group
+        const exercise = index.histories.get(b.exerciseId)?.exercise
+        const g = exercise?.muscle_group
         if (!g) continue
-        vol.set(g, (vol.get(g) ?? 0) + b.sets.reduce((s, x) => s + setVolume(x), 0))
+        const extra = extraLoad(exercise, index.bodyWeight)
+        vol.set(g, (vol.get(g) ?? 0) + b.sets.reduce((s, x) => s + setVolume(x, extra), 0))
         sets.set(g, (sets.get(g) ?? 0) + b.sets.length)
       }
     }
@@ -86,7 +88,7 @@ export default function ProgressPage() {
       .filter((g) => g.value > 0)
       .sort((a, b) => b.value - a.value)
       .map((g) => ({ ...g, display: groupMetric === 'volume' ? fmtVolume(g.value) : plural(g.value, 'Satz', 'Sätze') }))
-  }, [inRange, index.histories, groupMetric])
+  }, [inRange, index.histories, index.bodyWeight, groupMetric])
 
   const exercises = useMemo(
     () =>

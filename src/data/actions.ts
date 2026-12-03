@@ -1,6 +1,6 @@
 /** Fachliche Aktionen – alles, was die Oberfläche an Daten ändert, läuft hier durch. */
 import { todayISO } from '../lib/format'
-import type { Exercise, MuscleGroup, Profile, Workout, WorkoutSet } from '../lib/types'
+import type { Exercise, MuscleGroup, ProfilePatch, Workout, WorkoutSet } from '../lib/types'
 import { uuid } from '../lib/uuid'
 import { enqueue, useData } from './store'
 
@@ -138,8 +138,33 @@ export function isExerciseUsed(id: string) {
 
 /* ---------- Profil ---------- */
 
-export function updateProfile(patch: Partial<Pick<Profile, 'display_name' | 'weekly_goal'>>) {
+export function updateProfile(patch: ProfilePatch) {
   enqueue({ kind: 'profile', patch })
+}
+
+/** Übung in der Übungsauswahl aus- oder wieder einblenden (nur für diesen Nutzer) */
+export function setExerciseHidden(id: string, hidden: boolean): boolean {
+  const profile = useData.getState().local.profile
+  // Ohne geladenes Profil würde die Liste auf dem Server überschrieben
+  if (!profile) return false
+  const current = profile.hidden_exercise_ids ?? []
+  if (hidden === current.includes(id)) return true
+  const next = hidden ? [...current, id] : current.filter((x) => x !== id)
+  enqueue({ kind: 'profile', patch: { hidden_exercise_ids: next } })
+  return true
+}
+
+/** Mehrere Übungen auf einmal ein- oder ausblenden */
+export function setExercisesHidden(ids: string[], hidden: boolean): boolean {
+  const profile = useData.getState().local.profile
+  if (!profile) return false
+  const current = new Set(profile.hidden_exercise_ids ?? [])
+  for (const id of ids) {
+    if (hidden) current.add(id)
+    else current.delete(id)
+  }
+  enqueue({ kind: 'profile', patch: { hidden_exercise_ids: [...current] } })
+  return true
 }
 
 /* ---------- Hilfen ---------- */

@@ -10,7 +10,9 @@
     "typecheck": "tsc",
     "test": "vitest run",
     "icons": "node scripts/generate-icons.mjs",
-    "test:rls": "node scripts/test-rls.mjs"
+    "test:rls": "node scripts/test-rls.mjs",
+    "test:push": "node scripts/test-push.mjs",
+    "vapid": "node scripts/generate-vapid.mjs"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.119.2",

@@ -1,4 +1,4 @@
-import { compareSets, e1rm, workoutSortKey } from './analytics'
+import { compareSets, e1rm, extraLoad, setVolume, workoutSortKey } from './analytics'
 import { todayISO } from './format'
 import type { Snapshot } from './types'
 
@@ -41,6 +41,7 @@ export function buildCsv(snap: Snapshot): string {
     else setsByWorkout.set(s.workout_id, [s])
   }
 
+  const bodyWeight = snap.profile?.body_weight_kg ?? 0
   const lines = [header.map(cell).join(';')]
   for (const w of workouts) {
     const sets = (setsByWorkout.get(w.id) ?? []).sort(
@@ -60,7 +61,7 @@ export function buildCsv(snap: Snapshot): string {
           cell(s.reps),
           cell(s.rpe),
           cell(Math.round(e1rm(s.weight_kg, s.reps) * 10) / 10),
-          cell(s.weight_kg * s.reps),
+          cell(setVolume(s, extraLoad(ex, bodyWeight))),
           cell(time(w.started_at)),
           cell(time(w.finished_at)),
           cell(w.notes ?? ''),

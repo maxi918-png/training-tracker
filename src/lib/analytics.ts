@@ -11,7 +11,15 @@ export function e1rm(weight: number, reps: number): number {
   return reps === 1 ? weight : weight * (1 + reps / 30)
 }
 
-export const setVolume = (s: Pick<WorkoutSet, 'weight_kg' | 'reps'>) => s.weight_kg * s.reps
+/**
+ * Bewegtes Gewicht eines Satzes. Bei Körpergewichtsübungen zählt das eingetragene
+ * Körpergewicht (falls im Profil hinterlegt) zum Zusatzgewicht dazu.
+ */
+export const setVolume = (s: Pick<WorkoutSet, 'weight_kg' | 'reps'>, extraKg = 0) => (s.weight_kg + extraKg) * s.reps
+
+/** Zusätzliche kg pro Wiederholung: Körpergewicht bei Körpergewichtsübungen, sonst 0 */
+export const extraLoad = (exercise: Pick<Exercise, 'is_bodyweight'> | undefined, bodyWeight: number) =>
+  exercise?.is_bodyweight ? bodyWeight : 0
 
 export type PRKind = 'weight' | 'e1rm' | 'reps'
 
@@ -103,6 +111,10 @@ export interface DataIndex {
   /** zuletzt trainierte Übungen zuerst */
   recentExerciseIds: string[]
   activeWorkout: Workout | null
+  /** Körpergewicht aus dem Profil (0 = nicht eingetragen) */
+  bodyWeight: number
+  /** in der Übungsauswahl ausgeblendete Übungen */
+  hidden: Set<string>
 }
 
 /* ------------------------------------------------------------------ */
@@ -164,6 +176,8 @@ function titleFor(groups: MuscleGroup[]): string {
 
 export function buildIndex(snap: Snapshot, now = new Date()): DataIndex {
   const exercises = Object.values(snap.exercises).sort((a, b) => collator.compare(a.name, b.name))
+  const bodyWeight = snap.profile?.body_weight_kg ?? 0
+  const hidden = new Set(snap.profile?.hidden_exercise_ids ?? [])
 
   // Sätze pro Training
   const setsByWorkout = new Map<string, WorkoutSet[]>()
@@ -218,9 +232,10 @@ export function buildIndex(snap: Snapshot, now = new Date()): DataIndex {
       let maxReps = 0
       let topSet = block.sets[0]
 
+      const extra = extraLoad(exercise, bodyWeight)
       for (const s of block.sets) {
         const est = e1rm(s.weight_kg, s.reps)
-        volume += setVolume(s)
+        volume += setVolume(s, extra)
         if (s.weight_kg > topSet.weight_kg || (s.weight_kg === topSet.weight_kg && s.reps > topSet.reps)) topSet = s
         maxWeight = Math.max(maxWeight, s.weight_kg)
         bestE1RM = Math.max(bestE1RM, est)
@@ -314,7 +329,7 @@ export function buildIndex(snap: Snapshot, now = new Date()): DataIndex {
     let vol = 0
     let prCount = 0
     for (const s of sets) {
-      vol += setVolume(s)
+      vol += setVolume(s, extraLoad(snap.exercises[s.exercise_id], bodyWeight))
       if (prSets.has(s.id)) prCount++
       const g = snap.exercises[s.exercise_id]?.muscle_group
       if (g) groupCount.set(g, (groupCount.get(g) ?? 0) + 1)
@@ -364,7 +379,18 @@ export function buildIndex(snap: Snapshot, now = new Date()): DataIndex {
 
   prEvents.sort((a, b) => b.sortKey.localeCompare(a.sortKey))
 
-  return { workouts, workoutById, histories, prSets, prEvents, exercises, recentExerciseIds, activeWorkout }
+  return {
+    workouts,
+    workoutById,
+    histories,
+    prSets,
+    prEvents,
+    exercises,
+    recentExerciseIds,
+    activeWorkout,
+    bodyWeight,
+    hidden,
+  }
 }
 
 /* ------------------------------------------------------------------ */

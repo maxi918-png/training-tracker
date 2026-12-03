@@ -7,14 +7,13 @@ import { NumberStepper } from '../../components/ui/NumberStepper'
 import { ConfirmSheet, Sheet } from '../../components/ui/Sheet'
 import { addSet, removeExerciseFromWorkout } from '../../data/actions'
 import { useSession } from '../../data/session'
-import { useSettings } from '../../data/settings'
 import { useData } from '../../data/store'
 import { getIndex, useIndex } from '../../data/useIndex'
 import { e1rm, PR_LABEL } from '../../lib/analytics'
 import { fmtE1RM, fmtNum, fmtShortDate } from '../../lib/format'
 import { haptic } from '../../lib/haptics'
 import { toast } from '../../lib/toast'
-import type { Workout, WorkoutSet } from '../../lib/types'
+import { DEFAULT_REST_SECONDS, type Workout, type WorkoutSet } from '../../lib/types'
 import { cn } from '../../lib/cn'
 import { prefillFor, previousSession } from './helpers'
 import { RpePicker } from './RpePicker'
@@ -34,7 +33,7 @@ interface Props {
 export function ExerciseCard({ workout, exerciseId, sets, expanded, onToggle, live, onRemoved }: Props) {
   const index = useIndex()
   const exercise = useData((s) => s.local.exercises[exerciseId])
-  const restSeconds = useSettings((s) => s.restSeconds)
+  const restSeconds = useData((s) => s.local.profile?.rest_seconds ?? DEFAULT_REST_SECONDS)
   const startRest = useSession((s) => s.startRest)
   const navigate = useNavigate()
 

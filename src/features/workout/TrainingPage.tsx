@@ -125,7 +125,13 @@ function LiveWorkout({ workoutId, autoPick, onFinished }: { workoutId: string; a
         open={confirmDiscard}
         onClose={() => setConfirmDiscard(false)}
         title={setCount ? 'Training verwerfen?' : 'Leeres Training beenden?'}
-        message={setCount ? `Alle ${setCount} Sätze dieses Trainings werden gelöscht.` : 'Du hast noch keinen Satz eingetragen. Das Training wird nicht gespeichert.'}
+        message={
+          setCount > 1
+            ? `Alle ${setCount} Sätze dieses Trainings werden gelöscht.`
+            : setCount === 1
+              ? 'Der eingetragene Satz wird gelöscht.'
+              : 'Du hast noch keinen Satz eingetragen. Das Training wird nicht gespeichert.'
+        }
         confirmLabel={setCount ? 'Verwerfen' : 'Beenden'}
         destructive={setCount > 0}
         onConfirm={() => {

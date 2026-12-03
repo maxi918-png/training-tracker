@@ -63,6 +63,12 @@ export function fmtClock(totalSeconds: number): string {
   return h > 0 ? `${h}:${pad(m)}:${pad(sec)}` : `${pad(m)}:${pad(sec)}`
 }
 
+/** Sekunden → "3:30" (für Einstellungen) */
+export function fmtMinSec(totalSeconds: number): string {
+  const s = Math.max(0, Math.round(totalSeconds))
+  return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, '0')}`
+}
+
 /** Minuten → "1 h 12 min" bzw. "48 min" */
 export function fmtDuration(minutes: number): string {
   const m = Math.max(0, Math.round(minutes))

@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { isAuthApiError, type AuthError, type Session } from '@supabase/supabase-js'
 import { supabase } from './supabase'
 import { endSession, startSession } from '../data/store'
+import { refreshPush } from './push'
 
 type AuthStatus = 'loading' | 'signedIn' | 'signedOut'
 
@@ -20,10 +21,22 @@ export const useAuth = create<AuthState>((set) => ({
   setRecovery: (recovery) => set({ recovery }),
 }))
 
+let pushRefreshedFor: string | null = null
+
 function apply(session: Session | null) {
   useAuth.setState({ session, status: session ? 'signedIn' : 'signedOut' })
-  if (session) void startSession(session.user.id)
-  else endSession(false)
+  if (session) {
+    void startSession(session.user.id)
+    // Geräte-Anmeldung für Push-Mitteilungen einmal pro Start auffrischen
+    const uid = session.user.id
+    if (pushRefreshedFor !== uid) {
+      pushRefreshedFor = uid
+      setTimeout(() => void refreshPush(uid), 4000)
+    }
+  } else {
+    pushRefreshedFor = null
+    endSession(false)
+  }
 }
 
 /**

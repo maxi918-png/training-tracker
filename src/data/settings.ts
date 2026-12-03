@@ -3,12 +3,10 @@ import { createJSONStorage, persist } from 'zustand/middleware'
 
 export type ThemePref = 'system' | 'light' | 'dark'
 
+/** Geräte-Einstellungen. Die Pausenzeit liegt seit Dezember 2026 im Profil (gilt auf allen Geräten). */
 interface SettingsState {
   theme: ThemePref
-  /** Pausen-Timer in Sekunden, 0 = aus */
-  restSeconds: number
   setTheme: (t: ThemePref) => void
-  setRestSeconds: (s: number) => void
 }
 
 const safeStorage = createJSONStorage(() => {
@@ -31,11 +29,19 @@ export const useSettings = create<SettingsState>()(
   persist(
     (set) => ({
       theme: 'system',
-      restSeconds: 90,
       setTheme: (theme) => set({ theme }),
-      setRestSeconds: (restSeconds) => set({ restSeconds }),
     }),
-    { name: 'satzbuch-settings', storage: safeStorage, version: 1 },
+    {
+      name: 'satzbuch-settings',
+      storage: safeStorage,
+      version: 2,
+      // v1 hatte zusätzlich restSeconds (jetzt im Profil) – nur das Design übernehmen
+      migrate: (persisted) => {
+        const theme = (persisted as { theme?: ThemePref } | null)?.theme
+        return { theme: theme === 'light' || theme === 'dark' ? theme : 'system' } as SettingsState
+      },
+      partialize: (s) => ({ theme: s.theme }) as SettingsState,
+    },
   ),
 )
 

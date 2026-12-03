@@ -148,6 +148,28 @@ const ap = (await A.c.from('profiles').select('*')).data?.[0]
 check('A’s Profil ist unverändert', ap?.display_name === 'Test A')
 check('A sieht keine Sätze von B', ((await A.c.from('workout_sets').select('*')).data ?? []).every((s) => s.user_id === A.id))
 
+// ---------- Profil-Erweiterungen (Update 12/2026) ----------
+console.log('\nProfil: Pausenzeit, Körpergewicht, ausgeblendete Übungen')
+const profileDefaults = (await A.c.from('profiles').select('rest_seconds,body_weight_kg,hidden_exercise_ids')).data?.[0]
+check('Standardwerte: Pause 3:30, kein Körpergewicht, nichts ausgeblendet', profileDefaults?.rest_seconds === 210 && profileDefaults?.body_weight_kg === null && profileDefaults?.hidden_exercise_ids?.length === 0, JSON.stringify(profileDefaults))
+check('A: eigene Einstellungen ändern klappt', !(await A.c.from('profiles').update({ rest_seconds: 180, body_weight_kg: 82.5, hidden_exercise_ids: [globalEx.id] }).eq('id', A.id)).error)
+const pa = (await A.c.from('profiles').select('rest_seconds,body_weight_kg,hidden_exercise_ids')).data?.[0]
+check('… und ist gespeichert', pa?.rest_seconds === 180 && Number(pa?.body_weight_kg) === 82.5 && pa?.hidden_exercise_ids?.[0] === globalEx.id)
+check('Unsinnige Pausenzeit abgelehnt', Boolean((await A.c.from('profiles').update({ rest_seconds: 5000 }).eq('id', A.id)).error))
+check('Unsinniges Körpergewicht abgelehnt', Boolean((await A.c.from('profiles').update({ body_weight_kg: 5 }).eq('id', A.id)).error))
+check('B: A’s Körpergewicht ändern wirkt nicht', denied(await B.c.from('profiles').update({ body_weight_kg: 50 }).eq('id', A.id).select()))
+check('B: A’s ausgeblendete Übungen nicht lesbar', ((await B.c.from('profiles').select('hidden_exercise_ids').eq('id', A.id)).data ?? []).length === 0)
+check('Ausblenden ändert die globale Übung nicht', (await B.c.from('exercises').select('id').eq('id', globalEx.id)).data?.length === 1)
+
+console.log('\nPush-Mitteilungen')
+check('Geräte-Tabelle nicht über die API erreichbar', Boolean((await A.c.schema('private').from('push_subscriptions').select('*')).error))
+check('Pausen-Tabelle nicht über die API erreichbar', Boolean((await B.c.schema('private').from('rest_timers').select('*')).error))
+check('A: Pause planen klappt', !(await A.c.rpc('schedule_rest_push', { p_seconds: 60 })).error)
+check('Anonym: Pause planen scheitert', Boolean((await anon.rpc('schedule_rest_push', { p_seconds: 60 })).error))
+check('B: Verteiler-Funktion nicht aufrufbar', Boolean((await B.c.rpc('dispatch_rest_pushes')).error))
+check('Erfundener Token liefert keine Geräte', ((await anon.rpc('claim_rest_push', { p_token: randomUUID() })).data ?? []).length === 0)
+check('A: Pause abbrechen klappt', !(await A.c.rpc('cancel_rest_push')).error)
+
 // ---------- Integrität ----------
 console.log('\nIntegrität')
 check('Benutzte Übung kann nicht gelöscht werden', Boolean((await A.c.from('exercises').delete().eq('id', exA.id)).error) || (await A.c.from('exercises').select('id').eq('id', exA.id)).data?.length === 1)

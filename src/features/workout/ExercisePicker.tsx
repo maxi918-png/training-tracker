@@ -1,13 +1,15 @@
 import { motion } from 'motion/react'
-import { Check, ChevronRight, Plus, Search, X } from 'lucide-react'
+import { Check, ChevronRight, EyeOff, Plus, Search, X } from 'lucide-react'
 import { useMemo, useState } from 'react'
+import { useNavigate } from 'react-router'
 import { Button } from '../../components/ui/Button'
 import { ChipRow } from '../../components/ui/Segmented'
 import { Sheet } from '../../components/ui/Sheet'
-import { createExercise } from '../../data/actions'
+import { createExercise, setExerciseHidden } from '../../data/actions'
 import { useIndex } from '../../data/useIndex'
 import { fmtRelativeDay } from '../../lib/format'
 import { haptic } from '../../lib/haptics'
+import { toast } from '../../lib/toast'
 import { MUSCLE_GROUPS, type Exercise, type MuscleGroup } from '../../lib/types'
 import { cn } from '../../lib/cn'
 import { matchesQuery, normalize } from './helpers'
@@ -24,6 +26,7 @@ type Filter = 'Alle' | MuscleGroup
 
 export function ExercisePicker({ open, onClose, onPick, selectedIds = [] }: Props) {
   const index = useIndex()
+  const navigate = useNavigate()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('Alle')
   const [creating, setCreating] = useState(false)
@@ -43,19 +46,36 @@ export function ExercisePicker({ open, onClose, onPick, selectedIds = [] }: Prop
     close()
   }
 
+  // Ausgeblendete Übungen nur zeigen, wenn sie schon in diesem Training sind
+  const selectedKey = selectedIds.join(',')
+  const isVisible = (e: Exercise) => !index.hidden.has(e.id) || selectedIds.includes(e.id)
+  const inFilter = (e: Exercise) => filter === 'Alle' || e.muscle_group === filter
+
   const filtered = useMemo(
-    () => index.exercises.filter((e) => (filter === 'Alle' || e.muscle_group === filter) && matchesQuery(e, query)),
-    [index.exercises, filter, query],
+    () => index.exercises.filter((e) => isVisible(e) && inFilter(e) && matchesQuery(e, query)),
+    [index.exercises, index.hidden, selectedKey, filter, query],
+  )
+
+  // Bei der Suche auch Ausgeblendetes anbieten – Antippen blendet die Übung wieder ein
+  const hiddenMatches = useMemo(
+    () => (query.trim() ? index.exercises.filter((e) => !isVisible(e) && inFilter(e) && matchesQuery(e, query)) : []),
+    [index.exercises, index.hidden, selectedKey, filter, query],
   )
 
   const recent = useMemo(
     () =>
       index.recentExerciseIds
         .map((id) => index.histories.get(id)?.exercise)
-        .filter((e): e is Exercise => Boolean(e) && (filter === 'Alle' || e!.muscle_group === filter))
+        .filter((e): e is Exercise => Boolean(e) && isVisible(e!) && inFilter(e!))
         .slice(0, 5),
-    [index, filter],
+    [index, selectedKey, filter],
   )
+
+  const unhideAndPick = (e: Exercise) => {
+    setExerciseHidden(e.id, false)
+    toast.info('Wieder eingeblendet', e.name)
+    pick(e)
+  }
 
   const exact = filtered.some((e) => normalize(e.name) === normalize(query))
   const showRecent = !query && recent.length > 0
@@ -69,6 +89,7 @@ export function ExercisePicker({ open, onClose, onPick, selectedIds = [] }: Prop
           onCancel={() => setCreating(false)}
           onCreated={pick}
           existing={index.exercises}
+          hidden={index.hidden}
         />
       ) : (
         <>
@@ -128,15 +149,43 @@ export function ExercisePicker({ open, onClose, onPick, selectedIds = [] }: Prop
                 <ExerciseRow key={e.id} exercise={e} selected={selectedIds.includes(e.id)} onClick={() => pick(e)} />
               ))}
             </ul>
-            {filtered.length === 0 && (
+            {filtered.length === 0 && hiddenMatches.length === 0 && (
               <p className="px-1 py-6 text-center text-[15px] text-fg-2">Keine passende Übung gefunden.</p>
             )}
           </section>
+
+          {hiddenMatches.length > 0 && (
+            <section className="mt-4">
+              <h3 className="mb-1.5 px-1 text-[13px] font-semibold uppercase tracking-[0.06em] text-fg-3">Ausgeblendet</h3>
+              <ul>
+                {hiddenMatches.map((e) => (
+                  <ExerciseRow
+                    key={e.id}
+                    exercise={e}
+                    selected={false}
+                    muted
+                    meta="Ausgeblendet · antippen zum Einblenden"
+                    onClick={() => unhideAndPick(e)}
+                  />
+                ))}
+              </ul>
+            </section>
+          )}
 
           <div className="mt-3 pb-2">
             <Button variant="secondary" full icon={<Plus size={19} />} onClick={() => setCreating(true)}>
               {query && !exact ? `„${query.trim()}“ als eigene Übung anlegen` : 'Eigene Übung anlegen'}
             </Button>
+            <button
+              onClick={() => {
+                close()
+                navigate('/profil/uebungen')
+              }}
+              className="mx-auto mt-1 flex h-11 items-center gap-1.5 px-3 text-[15px] font-semibold text-fg-2 active:text-fg"
+            >
+              <EyeOff size={17} />
+              Übungen ein- und ausblenden
+            </button>
           </div>
         </>
       )}
@@ -148,11 +197,13 @@ function ExerciseRow({
   exercise,
   selected,
   meta,
+  muted,
   onClick,
 }: {
   exercise: Exercise
   selected: boolean
   meta?: string
+  muted?: boolean
   onClick: () => void
 }) {
   return (
@@ -166,11 +217,11 @@ function ExerciseRow({
           {exercise.name.slice(0, 2)}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[16px] font-semibold">{exercise.name}</span>
+          <span className={cn('block truncate text-[16px] font-semibold', muted && 'text-fg-2')}>{exercise.name}</span>
           <span className="block truncate text-[13px] text-fg-3">
             {meta ?? exercise.muscle_group}
-            {exercise.owner_id && ' · Eigene'}
-            {exercise.is_bodyweight && ' · Körpergewicht'}
+            {!muted && exercise.owner_id && ' · Eigene'}
+            {!muted && exercise.is_bodyweight && ' · Körpergewicht'}
           </span>
         </span>
         {selected ? (
@@ -189,6 +240,7 @@ export function CreateExerciseForm({
   onCancel,
   onCreated,
   existing,
+  hidden,
   submitLabel = 'Anlegen und hinzufügen',
 }: {
   initialName?: string
@@ -196,6 +248,8 @@ export function CreateExerciseForm({
   onCancel: () => void
   onCreated: (e: Exercise) => void
   existing: Exercise[]
+  /** ausgeblendete Übungen – für einen hilfreicheren Hinweis bei Namensgleichheit */
+  hidden?: Set<string>
   submitLabel?: string
 }) {
   const [name, setName] = useState(initialName.trim())
@@ -207,7 +261,10 @@ export function CreateExerciseForm({
     const clean = name.trim().replace(/\s+/g, ' ')
     if (!clean) return setError('Bitte gib einen Namen ein.')
     if (!group) return setError('Bitte wähle eine Muskelgruppe.')
-    if (existing.some((e) => normalize(e.name) === normalize(clean))) return setError('Diese Übung gibt es schon.')
+    const twin = existing.find((e) => normalize(e.name) === normalize(clean))
+    if (twin && hidden?.has(twin.id))
+      return setError('Diese Übung gibt es schon, sie ist nur ausgeblendet. Such sie oben in der Liste – Antippen blendet sie wieder ein.')
+    if (twin) return setError('Diese Übung gibt es schon.')
     onCreated(createExercise({ name: clean, muscle_group: group, is_bodyweight: bodyweight }))
   }
 
