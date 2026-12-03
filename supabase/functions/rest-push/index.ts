@@ -66,7 +66,8 @@ Deno.serve(async (req) => {
   await Promise.all(
     targets.map(async (target) => {
       try {
-        const res = await sendWebPush(target, PAYLOAD, VAPID, { ttl: 120, urgency: 'high', topic: 'satzbuch-rest' })
+        // Kein Topic-Header: Apple lehnt ihn ab (BadWebPushTopic)
+        const res = await sendWebPush(target, PAYLOAD, VAPID, { ttl: 120, urgency: 'high' })
         const detail = await res.text()
         if (res.ok) sent++
         else if (res.status === 404 || res.status === 410) {

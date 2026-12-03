@@ -183,7 +183,7 @@ try {
     }
     check('Nachricht lässt sich wie auf dem Gerät entschlüsseln', payload?.title === 'Pause vorbei', JSON.stringify(payload))
     check('Text und Ziel stimmen', payload?.body?.includes('nächsten Satz') && payload?.url === '#/training')
-    check('Header: aes128gcm, TTL 120, Urgency high, Topic', msg.headers['content-encoding'] === 'aes128gcm' && msg.headers.ttl === '120' && msg.headers.urgency === 'high' && msg.headers.topic === 'satzbuch-rest')
+    check('Header: aes128gcm, TTL 120, Urgency high, kein Topic (Apple lehnt es ab)', msg.headers['content-encoding'] === 'aes128gcm' && msg.headers.ttl === '120' && msg.headers.urgency === 'high' && msg.headers.topic === undefined)
     const vapidError = checkVapid(msg.headers.authorization)
     check('VAPID-Signatur gültig, aud/sub/exp korrekt', vapidError === null, vapidError ?? '')
   }
