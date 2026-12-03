@@ -175,7 +175,45 @@ Danach bleibst du angemeldet. Trainings kannst du auch im Funkloch eintragen: Di
 
 **Freunde einladen:** Schick ihnen einfach den Link. Sie tippen auf *Jetzt registrieren*, geben Namen, E-Mail und Passwort ein und legen die App genauso auf den Home-Bildschirm. Jeder sieht nur seine eigenen Daten.
 
-## 8. Wichtig: Supabase pausiert inaktive Gratis-Projekte
+## 8. Mitteilung am Ende der Satzpause (einmalig einrichten)
+
+Damit das iPhone auch **gesperrt** „Pause vorbei“ meldet, schickt eine kleine Server-Funktion bei Supabase (Edge Function `rest-push`) die Mitteilung. Einrichten musst du das nur einmal.
+
+1. **Bei Supabase im Terminal anmelden** (öffnet den Browser, dort bestätigen):
+
+   ```bash
+   npx supabase login
+   ```
+
+2. **Schlüssel erzeugen** (nur bei einer neuen Installation – im Satzbuch-Repo ist das schon passiert). Die Datei `supabase/functions/.env` ist geheim und wird nicht committet. Den angezeigten `VAPID_PUBLIC_KEY` in [`src/lib/push.ts`](src/lib/push.ts) eintragen.
+
+   ```bash
+   npm run vapid -- "https://<dein-github-name>.github.io/training-tracker/" > supabase/functions/.env
+   ```
+
+3. **Funktion veröffentlichen und Schlüssel hinterlegen.** Die Projekt-ID steht in deiner Supabase-Adresse (`https://<projekt-id>.supabase.co`):
+
+   ```bash
+   npx supabase functions deploy rest-push --project-ref <projekt-id> --no-verify-jwt
+   ```
+
+   ```bash
+   npx supabase secrets set --env-file supabase/functions/.env --project-ref <projekt-id>
+   ```
+
+4. **Adresse der Funktion in der Datenbank eintragen** – im SQL Editor ausführen (Projekt-ID ersetzen):
+
+   ```sql
+   insert into private.settings (key, value)
+   values ('rest_push_url', 'https://<projekt-id>.supabase.co/functions/v1/rest-push')
+   on conflict (key) do update set value = excluded.value;
+   ```
+
+5. **Auf dem iPhone einschalten** (jeder Nutzer selbst): App vom Home-Bildschirm öffnen → **Profil → Mitteilung bei Pausenende** → **Erlauben**. Mit **Test-Mitteilung senden** prüfen: danach das iPhone sperren – nach 5–10 Sekunden kommt die Mitteilung.
+
+> Voraussetzungen: iOS 16.4 oder neuer und die App vom **Home-Bildschirm** (im normalen Safari-Tab gibt es auf dem iPhone keine Mitteilungen). Ohne Netz kommt keine Mitteilung – die App zeigt das Pausenende dann selbst an, sobald du sie öffnest.
+
+## 9. Wichtig: Supabase pausiert inaktive Gratis-Projekte
 
 Gratis-Projekte werden nach etwa **einer Woche ohne Aktivität** pausiert. Solange ihr regelmäßig trainiert und die App nutzt, passiert das nicht.
 
@@ -184,13 +222,24 @@ Gratis-Projekte werden nach etwa **einer Woche ohne Aktivität** pausiert. Solan
 - Die App zeigt dann „Keine Verbindung“. Neu eingetragene Sätze bleiben im iPhone gespeichert.
 - **Wieder starten:** Im [Supabase-Dashboard](https://supabase.com/dashboard) das Projekt öffnen und auf **Restore project** klicken. Nach ein paar Minuten läuft alles wieder, und die Daten sind noch da.
 
-## 9. Backups
+## 10. Backups
 
 Der Gratis-Plan von Supabase macht **keine Backups**, auf die du zugreifen kannst. Exportiere deshalb ab und zu deine Daten:
 
 **Profil → Als CSV exportieren** → auf dem iPhone über das Teilen-Menü **„In Dateien sichern“**.
 
 Die Datei öffnet sich direkt in Excel oder Numbers (Semikolon-getrennt, deutsches Zahlenformat).
+
+## 11. Updates einspielen
+
+- **Neue App-Version:** Jeder Push auf `main` veröffentlicht sie automatisch. Die Geräte holen sie beim nächsten Öffnen der App (bzw. beim Zurückwechseln in die App) und starten kurz neu.
+- **Änderungen an der Datenbank** kommen *nicht* automatisch: Sie liegen als SQL-Datei in [`supabase/updates/`](supabase/updates/) und werden im SQL Editor ausgeführt – **bevor** die neue App-Version hochgeladen wird. Die Update-Dateien fügen nur hinzu und löschen keine Daten.
+
+| Update | Inhalt |
+|---|---|
+| [`2026-12-02-pause-koerpergewicht-push.sql`](supabase/updates/2026-12-02-pause-koerpergewicht-push.sql) | Pausenzeit und Körpergewicht im Profil, ausgeblendete Übungen, Push-Mitteilungen (danach Schritt 8) |
+
+Bei einer **neuen** Installation reicht `schema.sql` – dort ist alles enthalten.
 
 ---
 
@@ -234,7 +283,19 @@ npm test
 npm run test:rls
 ```
 
-`npm run test:rls` meldet zwei Testnutzer an und versucht als Nutzer B auf jedem Weg, an die Daten von Nutzer A zu kommen (46 Prüfungen). Das Skript läuft absichtlich nur gegen die lokale Datenbank.
+`npm run test:rls` meldet zwei Testnutzer an und versucht als Nutzer B auf jedem Weg, an die Daten von Nutzer A zu kommen (61 Prüfungen). Das Skript läuft absichtlich nur gegen die lokale Datenbank.
+
+Push-Mitteilungen lokal testen – erst die Funktion starten (läuft weiter, eigenes Terminal):
+
+```bash
+npx supabase functions serve rest-push --env-file supabase/functions/.env --no-verify-jwt
+```
+
+```bash
+npm run test:push
+```
+
+Der Test spielt die ganze Kette durch (Pause → Cron-Job → Edge Function → verschlüsselte Nachricht) und entschlüsselt die Nachricht wie ein iPhone. Statt Apple empfängt ein kleiner Testserver auf dem Mac.
 
 Lokale Test-Mails (z. B. Passwort-Codes) landen in Mailpit: http://127.0.0.1:54324
 
@@ -248,3 +309,5 @@ Lokale Test-Mails (z. B. Passwort-Codes) landen in Mailpit: http://127.0.0.1:543
 | Registrierung meldet „E-Mail bestätigen“ | E-Mail-Bestätigung abschalten (3a). |
 | „Passwort vergessen“: Mail kommt nicht an | Ohne eigenen Mail-Dienst gehen Mails nur an dein Supabase-Team → Schritt 4. |
 | Neue Version erscheint nicht | App am iPhone ganz schließen (nach oben wischen) und neu öffnen, ggf. zweimal. |
+| „Mitteilung bei Pausenende“ lässt sich nicht einschalten | App vom Home-Bildschirm öffnen (nicht Safari) und iOS 16.4 oder neuer. Steht dort „blockiert“: iPhone-Einstellungen → Mitteilungen → Satzbuch → erlauben. |
+| Test-Mitteilung kommt nicht | iPhone sperren (in der offenen App zeigt iOS sie evtl. nicht). Sonst Schritt 8 prüfen: Funktion veröffentlicht, Secrets gesetzt, Adresse eingetragen. Supabase → **Edge Functions → rest-push → Logs** zeigt Fehler. |

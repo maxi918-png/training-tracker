@@ -8,6 +8,7 @@ Krafttraining-Tracker als Web-App fürs iPhone („Zum Home-Bildschirm“): Sät
 
 - **Frontend:** Vite, React 19, TypeScript, Tailwind CSS 4, Motion (Animationen), Recharts (Diagramme), React Router (HashRouter)
 - **Backend:** Supabase (Postgres + Auth) direkt per `supabase-js`, Absicherung über Row Level Security
+- **Mitteilungen:** Web Push (VAPID) über eine Supabase Edge Function, ausgelöst von `pg_cron`
 - **Hosting:** GitHub Pages, automatisches Deployment per GitHub Actions
 - **PWA:** Manifest, Service Worker (App-Shell offline), iOS-Icons und -Startbildschirme
 
@@ -16,7 +17,10 @@ Krafttraining-Tracker als Web-App fürs iPhone („Zum Home-Bildschirm“): Sät
 ```
 supabase/schema.sql        Tabellen, Indizes, Trigger, RLS-Regeln, Standard-Übungen
 supabase/templates/        Mail-Vorlage für den Passwort-Code
+supabase/updates/          Datenbank-Updates für bestehende Installationen
+supabase/functions/        Edge Function „rest-push“ (Mitteilung am Pausenende)
 scripts/test-rls.mjs       Sicherheitstest der RLS-Regeln (lokal)
+scripts/test-push.mjs      Ende-zu-Ende-Test der Push-Mitteilungen (lokal)
 scripts/seed-dev.mjs       Demo-Daten für die lokale Entwicklung
 src/data/store.ts          lokaler Datenspeicher mit Offline-Warteschlange
 src/data/actions.ts        alle Datenänderungen der App
@@ -37,4 +41,6 @@ Die App lädt den eigenen Datenbestand einmal und hält ihn im Gerät (IndexedDB
 | `npm run build` | Typprüfung und Produktions-Build |
 | `npm test` | Unit-Tests |
 | `npm run test:rls` | RLS-Sicherheitstest gegen die lokale Supabase |
+| `npm run test:push` | Push-Mitteilungen Ende-zu-Ende gegen die lokale Supabase |
+| `npm run vapid` | Neue Schlüssel für Push-Mitteilungen erzeugen |
 | `npm run icons` | Icons und Startbildschirme neu erzeugen |
